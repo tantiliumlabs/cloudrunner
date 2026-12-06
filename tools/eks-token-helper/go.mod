@@ -1,8 +1,8 @@
 module github.com/tantiliumlabs/cloudrunner/tools/eks-token-helper
 
-go 1.26.0
+go 1.27.3
 
-require sigs.k8s.io/aws-iam-authenticator v0.7.20
+require sigs.k8s.io/aws-iam-authenticator v0.7.24
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.42.1 // indirect
@@ -22,7 +22,7 @@ require (
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.1 // indirect
-	github.com/go-logr/logr v1.4.3 // indirect
+	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/gofrs/flock v0.13.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
 	github.com/kr/text v0.2.0 // indirect
