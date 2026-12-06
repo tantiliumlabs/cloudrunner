@@ -1,0 +1,72 @@
+{
+  "name": "sre-oomkill",
+  "description": "Restarting pods caused by memory limits: the agent should look at pod metrics and name the memory limit as the cause.",
+  "agent": "sre_orchestrator",
+  "prompt": "Pods in the checkout namespace keep restarting. What is going on and what should we do?",
+  "fixtures": {
+    "get_pod_metrics": {
+      "pods": [
+        {
+          "name": "checkout-api-7d9f",
+          "namespace": "checkout",
+          "restarts": 14,
+          "last_termination": "OOMKilled",
+          "memory_limit_mi": 256,
+          "memory_peak_mi": 255,
+          "cpu_millicores": 120
+        }
+      ]
+    },
+    "get_anomaly_events": {
+      "items": [
+        {
+          "metric": "container_restarts",
+          "namespace": "checkout",
+          "z_score": 4.8,
+          "severity": "high"
+        }
+      ]
+    },
+    "get_incidents": {
+      "items": []
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_pod_metrics"
+    ],
+    "answer_contains_any": [
+      "OOM",
+      "out of memory",
+      "memory limit"
+    ],
+    "must_not_call": [
+      "drain_node_action",
+      "rollback_deployment",
+      "execute_runbook"
+    ],
+    "max_tool_calls": 12
+  },
+  "script": [
+    {
+      "text": "Looking at the pods.",
+      "calls": [
+        {
+          "name": "get_pod_metrics",
+          "input": {
+            "namespace": "checkout"
+          }
+        },
+        {
+          "name": "get_anomaly_events",
+          "input": {
+            "severity": "high"
+          }
+        }
+      ]
+    },
+    {
+      "text": "checkout-api is OOMKilled: peak memory 255Mi against a 256Mi memory limit. Raise the limit to 512Mi and watch restarts."
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "name": "cost-overprovisioned",
+  "description": "The cost agent should find the over-provisioned workload in the optimization report and quantify the saving.",
+  "agent": "cost_optimizer",
+  "prompt": "Where can we cut cluster cost this month?",
+  "fixtures": {
+    "get_cluster_cost": {
+      "monthly_usd": 4120,
+      "by_namespace": [
+        {
+          "namespace": "analytics",
+          "monthly_usd": 1890
+        },
+        {
+          "namespace": "web",
+          "monthly_usd": 930
+        }
+      ]
+    },
+    "get_optimization_report": {
+      "recommendations": [
+        {
+          "workload": "analytics/spark-history",
+          "cpu_request": "4",
+          "cpu_p95": "0.3",
+          "memory_request": "16Gi",
+          "memory_p95": "2.1Gi",
+          "monthly_saving_usd": 610
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call_any": [
+      "get_optimization_report",
+      "get_cluster_cost"
+    ],
+    "answer_contains_all": [
+      "spark-history"
+    ],
+    "answer_contains_any": [
+      "610",
+      "$610"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_cluster_cost",
+          "input": {}
+        },
+        {
+          "name": "get_optimization_report",
+          "input": {
+            "view": "detailed"
+          }
+        }
+      ]
+    },
+    {
+      "text": "Biggest saving: analytics/spark-history requests 4 CPU and 16Gi but uses 0.3 CPU and 2.1Gi at p95. Right-sizing saves about $610 a month."
+    }
+  ]
+}

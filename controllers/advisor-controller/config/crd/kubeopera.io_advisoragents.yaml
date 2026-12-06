@@ -1,0 +1,108 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: advisoragents.kubeopera.io
+spec:
+  group: kubeopera.io
+  names:
+    kind: AdvisorAgent
+    listKind: AdvisorAgentList
+    plural: advisoragents
+    singular: advisoragent
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.tenantID
+      name: Tenant
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          AdvisorAgent represents a per-vCluster app-advisor-srv deployment.
+          One AdvisorAgent CR is created per tenant vCluster.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            properties:
+              advisorImage:
+                description: |-
+                  AdvisorImage is the app-advisor-srv container image to deploy.
+                  Defaults to the latest released image if empty.
+                type: string
+              anthropicAPIKeySecretRef:
+                description: |-
+                  AnthropicAPIKeySecretRef names a Secret containing ANTHROPIC_API_KEY
+                  under the key "api-key".
+                type: string
+              databaseURLSecretRef:
+                description: |-
+                  DatabaseURLSecretRef names a Secret containing the DATABASE_URL for this
+                  tenant's postgres schema under the key "url".
+                type: string
+              kubeconfigSecretRef:
+                description: |-
+                  KubeconfigSecretRef names a Secret in the same namespace containing the
+                  vCluster kubeconfig under the key "kubeconfig".
+                type: string
+              tenantID:
+                description: TenantID is the unique tenant identifier (maps to the
+                  vCluster owner).
+                type: string
+              vClusterID:
+                description: VClusterID is the vCluster name in the global cluster.
+                type: string
+            required:
+            - databaseURLSecretRef
+            - kubeconfigSecretRef
+            - tenantID
+            - vClusterID
+            type: object
+          status:
+            properties:
+              endpoint:
+                description: Endpoint is the internal URL of the advisor within the
+                  vCluster.
+                type: string
+              lastSyncedAt:
+                description: LastSyncedAt records when the controller last reconciled
+                  successfully.
+                format: date-time
+                type: string
+              message:
+                description: Message provides human-readable status details.
+                type: string
+              phase:
+                description: 'Phase is one of: Pending | Deploying | Ready | Failed'
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

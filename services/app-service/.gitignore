@@ -1,0 +1,6 @@
+bin/
+manifests/
+*.exe
+*.out
+*.log
+kubegenic

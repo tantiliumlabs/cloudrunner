@@ -1,0 +1,114 @@
+{
+  "appID": "app-123",
+  "cloudSpaceID": "cs-abcdef12-3456",
+  "envSecret": {
+    "revision": "97d7779f7980d759",
+    "secretRef": "shop-env"
+  },
+  "flux": {
+    "interval": "1m",
+    "prune": true,
+    "targetNamespace": "shop"
+  },
+  "git": {
+    "branch": "main",
+    "secretNamespace": "flux-system",
+    "secretRef": "flux-git",
+    "url": "ssh://git@github.com/acme/gitops.git"
+  },
+  "registry": {
+    "secretRef": "shop-registry"
+  },
+  "schema": {
+    "app": {
+      "autoscaling": {
+        "enabled": true,
+        "maxReplicas": 5,
+        "minReplicas": 2,
+        "targetCPUUtilizationPercentage": 70,
+        "targetMemoryUtilizationPercentage": 80
+      },
+      "containers": [
+        {
+          "env": [
+            {
+              "name": "MODE",
+              "value": "prod"
+            },
+            {
+              "name": "API_KEY",
+              "valueFrom": {
+                "secretKeyRef": {
+                  "key": "API_KEY",
+                  "name": "shop-env"
+                }
+              }
+            }
+          ],
+          "image": "ghcr.io/acme/shop:1.2.3",
+          "livenessProbe": {
+            "httpGet": {
+              "path": "/healthz",
+              "port": 8080
+            },
+            "initialDelaySeconds": 10,
+            "periodSeconds": 15
+          },
+          "name": "shop",
+          "ports": [
+            {
+              "containerPort": 8080
+            }
+          ],
+          "readinessProbe": {
+            "httpGet": {
+              "path": "/ready",
+              "port": 8080
+            },
+            "initialDelaySeconds": 5,
+            "periodSeconds": 10
+          },
+          "resources": {
+            "limits": {
+              "cpu": "500m",
+              "memory": "512Mi"
+            },
+            "requests": {
+              "cpu": "250m",
+              "memory": "256Mi"
+            }
+          }
+        }
+      ],
+      "imagePullSecrets": [
+        "shop-registry"
+      ],
+      "ingress": {
+        "annotations": {
+          "cert-manager.io/cluster-issuer": "letsencrypt-prod-dns"
+        },
+        "className": "nginx",
+        "enabled": true,
+        "host": "shop-acme-prod.apps.example.com",
+        "tls": [
+          {
+            "hosts": [
+              "shop-acme-prod.apps.example.com"
+            ],
+            "secretName": "shop-tls"
+          }
+        ]
+      },
+      "name": "shop",
+      "namespace": "shop",
+      "podAnnotations": {
+        "kubeopera.io/env-secret-revision": "97d7779f7980d759"
+      },
+      "service": {
+        "enabled": true
+      },
+      "type": "api"
+    }
+  },
+  "tenantCRName": "cs-abcdef12-prod"
+}

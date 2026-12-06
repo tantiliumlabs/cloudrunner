@@ -1,0 +1,130 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/golang-jwt/jwt/v5"
+	"go.uber.org/zap"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+
+	authMiddleware "github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/http/middleware"
+	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/kubernetes/clusters"
+	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/domain/port"
+	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/usecase"
+)
+
+const secret = "test-secret"
+
+func token(t *testing.T, userType string) string {
+	t.Helper()
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"user_id": "u1", "sub": "u1", "email": "admin@example.com", "user_type": userType, "role": "admin",
+		"exp": time.Now().Add(time.Hour).Unix(), "type": "access",
+	})
+	s, err := tok.SignedString([]byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func server(t *testing.T) http.Handler {
+	t.Helper()
+	kube := fake.NewClientset(&corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: "w1"},
+		Status:     corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}},
+	})
+	reg := clusters.NewStatic(&clusters.Cluster{Info: clusters.Info{ID: "c1", Name: "dev", Provider: "azure", IsHost: true}, Kube: kube})
+	h := NewHandler(nil, nil, nil, zap.NewNop()).WithNodeManagement(&NodeManagement{
+		Clusters: reg,
+		Groups:   usecase.NewNodeGroupService(nil, 10, nil, zap.NewNop()),
+		Drains:   usecase.NewDrainService(usecase.DefaultDrainSettings(), nil, nil, zap.NewNop()),
+	})
+	r := chi.NewRouter()
+	h.RegisterRoutes(r, authMiddleware.NewJWTAuth(secret))
+	return r
+}
+
+func do(t *testing.T, srv http.Handler, method, path, userType string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, nil)
+	if userType != "" {
+		req.Header.Set("Authorization", "Bearer "+token(t, userType))
+	}
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, req)
+	return w
+}
+
+func TestNodeRoutesAreSuperAdminOnly(t *testing.T) {
+	srv := server(t)
+	if w := do(t, srv, http.MethodGet, "/api/v1/clusters/c1/nodes", ""); w.Code != http.StatusUnauthorized {
+		t.Errorf("no token: %d", w.Code)
+	}
+	for _, ut := range []string{"customer", "admin"} {
+		if w := do(t, srv, http.MethodGet, "/api/v1/clusters/c1/nodes", ut); w.Code != http.StatusForbidden {
+			t.Errorf("%s: %d, want 403", ut, w.Code)
+		}
+		if w := do(t, srv, http.MethodPost, "/api/v1/clusters/c1/nodes/w1/cordon", ut); w.Code != http.StatusForbidden {
+			t.Errorf("%s cordon: %d, want 403", ut, w.Code)
+		}
+	}
+	w := do(t, srv, http.MethodGet, "/api/v1/clusters/c1/nodes", "super_admin")
+	if w.Code != http.StatusOK {
+		t.Fatalf("super_admin: %d %s", w.Code, w.Body.String())
+	}
+	var body struct {
+		Nodes []struct{ Name string } `json:"nodes"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &body)
+	if len(body.Nodes) != 1 || body.Nodes[0].Name != "w1" {
+		t.Errorf("nodes = %s", w.Body.String())
+	}
+	// "host" resolves to the host cluster.
+	if w := do(t, srv, http.MethodGet, "/api/v1/clusters/host/nodes/w1", "super_admin"); w.Code != http.StatusOK {
+		t.Errorf("host alias: %d", w.Code)
+	}
+}
+
+func TestNodeErrorsMapToStatuses(t *testing.T) {
+	srv := server(t)
+	if w := do(t, srv, http.MethodGet, "/api/v1/clusters/nope/nodes", "super_admin"); w.Code != http.StatusNotFound {
+		t.Errorf("unknown cluster: %d", w.Code)
+	}
+	if w := do(t, srv, http.MethodGet, "/api/v1/clusters/c1/nodes/missing", "super_admin"); w.Code != http.StatusNotFound {
+		t.Errorf("unknown node: %d", w.Code)
+	}
+	// The cluster is on Azure, which has no node group provider here.
+	if w := do(t, srv, http.MethodGet, "/api/v1/clusters/c1/nodegroups", "super_admin"); w.Code != http.StatusNotImplemented {
+		t.Errorf("unsupported cloud: %d %s", w.Code, w.Body.String())
+	}
+	if w := do(t, srv, http.MethodPost, "/api/v1/clusters/c1/nodes/w1/drain", "super_admin"); w.Code != http.StatusBadRequest {
+		t.Errorf("drain without a body: %d", w.Code)
+	}
+
+	h := NewHandler(nil, nil, nil, zap.NewNop())
+	for err, want := range map[error]int{
+		&usecase.ValidationError{Msg: "x"}:             http.StatusBadRequest,
+		fmt.Errorf("w: %w", port.ErrForbidden):         http.StatusForbidden,
+		fmt.Errorf("w: %w", port.ErrConflict):          http.StatusConflict,
+		fmt.Errorf("w: %w", port.ErrNotConfigured):     http.StatusServiceUnavailable,
+		fmt.Errorf("w: %w", port.ErrNodeGroupNotFound): http.StatusNotFound,
+		errors.New("boom"):                             http.StatusInternalServerError,
+	} {
+		w := httptest.NewRecorder()
+		h.nodeError(w, err, "op")
+		if w.Code != want {
+			t.Errorf("%v -> %d, want %d", err, w.Code, want)
+		}
+	}
+
+}

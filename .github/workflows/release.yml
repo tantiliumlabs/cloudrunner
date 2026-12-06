@@ -1,0 +1,50 @@
+# release-please keeps a release PR open with the next version and the
+# changelog, generated from Conventional Commit messages. Merging it tags the
+# release and publishes it, which triggers the Images workflow, and pushes
+# the Helm chart to oci://ghcr.io/<owner>/<repo>/charts.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      released: ${{ steps.rp.outputs.release_created }}
+      version: ${{ steps.rp.outputs.version }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@v4
+        with:
+          # A release created with GITHUB_TOKEN doesn't trigger other
+          # workflows; use a token that can (see CONTRIBUTING, Releases).
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  chart:
+    needs: release-please
+    if: needs.release-please.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Push the chart
+        env:
+          VERSION: ${{ needs.release-please.outputs.version }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          echo "$TOKEN" | helm registry login ghcr.io -u "$ACTOR" --password-stdin
+          helm package charts/cloudrunner --version "$VERSION" --app-version "$VERSION" -d dist
+          helm push "dist/cloudrunner-${VERSION}.tgz" "oci://ghcr.io/${REPO}/charts"

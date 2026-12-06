@@ -1,0 +1,30 @@
+Tantilium CloudRunner {{ .Chart.AppVersion }} is installing in namespace {{ .Release.Namespace }}.
+
+Watch it start:
+
+  kubectl -n {{ .Release.Namespace }} get pods -w
+
+{{- if and .Values.admin.enabled .Values.authService.enabled }}
+
+Administrator: {{ .Values.admin.email }}
+Password:
+
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "cloudrunner.secretName" . }} \
+    -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d; echo
+{{- end }}
+
+Reach the API from your machine:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "cloudrunner.name" (dict "root" . "component" "auth-service") }} {{ .Values.authService.port }}:{{ .Values.authService.port }} &
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "cloudrunner.name" (dict "root" . "component" "kubeopera-api") }} {{ .Values.kubeoperaApi.port }}:{{ .Values.kubeoperaApi.port }} &
+
+  # Log in (app_id is the KubeOpera dashboard app) and keep the access token
+  curl -s -X POST localhost:{{ .Values.authService.port }}/api/v1/auth/login \
+    -H 'Content-Type: application/json' \
+    -d '{"email":"{{ .Values.admin.email }}","password":"<password>","app_id":"055b4c02-005e-4036-a4b3-7ab1eaccc840"}'
+
+{{- if .Values.database.bundled.enabled }}
+
+This release runs its own PostgreSQL. That is fine for trying CloudRunner
+out; for production, point database.* at a managed or operator-run database.
+{{- end }}

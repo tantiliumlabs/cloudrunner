@@ -1,0 +1,113 @@
+{{- /*
+Permissions for the API and the controllers. They match what each
+component reads and writes. advisor-controller only reads the tenant vCluster
+kubeconfig Secret; it deploys the advisor inside the vCluster.
+*/ -}}
+{{- $rw := list "get" "list" "watch" "create" "update" "patch" "delete" }}
+{{- $rules := dict
+  "kubeopera-api" (list
+    (dict "apiGroups" (list "kubeopera.io") "resources" (list "kubeoperaapps") "verbs" $rw)
+    (dict "apiGroups" (list "kubeopera.io") "resources" (list "kubeoperaapps/status") "verbs" (list "get"))
+    (dict "apiGroups" (list "kubeopera.io") "resources" (list "tenants" "hostclusters") "verbs" (list "get" "list" "watch" "create" "delete"))
+    (dict "apiGroups" (list "") "resources" (list "namespaces") "verbs" (list "get" "create" "delete"))
+    (dict "apiGroups" (list "") "resources" (list "secrets") "verbs" (list "get" "create" "update"))
+    (dict "apiGroups" (list "bitnami.com") "resources" (list "sealedsecrets") "verbs" (list "get" "create" "update" "delete"))
+    (dict "apiGroups" (list "metrics.k8s.io") "resources" (list "pods") "verbs" (list "get" "list"))
+    (dict "apiGroups" (list "") "resources" (list "nodes") "verbs" (list "get" "list"))
+    (dict "apiGroups" (list "") "resources" (list "pods" "persistentvolumeclaims") "verbs" (list "list")))
+  "app-controller" (list
+    (dict "apiGroups" (list "kubeopera.io") "resources" (list "kubeoperaapps") "verbs" (list "get" "list" "watch" "update" "patch"))
+    (dict "apiGroups" (list "kubeopera.io") "resources" (list "kubeoperaapps/status") "verbs" (list "get" "update" "patch"))
+    (dict "apiGroups" (list "kubeopera.io") "resources" (list "tenants") "verbs" (list "get" "list" "watch"))
+    (dict "apiGroups" (list "") "resources" (list "secrets") "verbs" (list "get" "list" "watch"))
+    (dict "apiGroups" (list "source.toolkit.fluxcd.io") "resources" (list "gitrepositories") "verbs" (list "get" "list" "watch" "create" "update" "patch"))
+    (dict "apiGroups" (list "kustomize.toolkit.fluxcd.io") "resources" (list "kustomizations") "verbs" (list "get" "list" "watch" "create" "update" "patch")))
+  "tenant-controller" (list
+    (dict "apiGroups" (list "kubeopera.io") "resources" (list "tenants") "verbs" (list "get" "list" "watch" "update" "patch"))
+    (dict "apiGroups" (list "kubeopera.io") "resources" (list "tenants/status") "verbs" (list "get" "update" "patch"))
+    (dict "apiGroups" (list "") "resources" (list "namespaces" "secrets" "configmaps" "serviceaccounts" "services" "persistentvolumeclaims" "pods" "resourcequotas" "limitranges") "verbs" $rw)
+    (dict "apiGroups" (list "apps") "resources" (list "deployments" "statefulsets" "replicasets") "verbs" $rw)
+    (dict "apiGroups" (list "networking.k8s.io") "resources" (list "ingresses" "networkpolicies") "verbs" $rw)
+    (dict "apiGroups" (list "policy") "resources" (list "poddisruptionbudgets") "verbs" $rw)
+    (dict "apiGroups" (list "rbac.authorization.k8s.io") "resources" (list "roles" "rolebindings") "verbs" (concat $rw (list "bind" "escalate")))
+    (dict "apiGroups" (list "rbac.authorization.k8s.io") "resources" (list "clusterroles" "clusterrolebindings") "verbs" $rw)
+    (dict "apiGroups" (list "*") "resources" (list "*") "verbs" (list "get" "list"))
+    (dict "apiGroups" (list "") "resources" (list "events") "verbs" (list "create" "patch")))
+  "advisor-controller" (list
+    (dict "apiGroups" (list "kubeopera.io") "resources" (list "advisoragents") "verbs" (list "get" "list" "watch" "update" "patch"))
+    (dict "apiGroups" (list "kubeopera.io") "resources" (list "advisoragents/status") "verbs" (list "get" "update" "patch"))
+    (dict "apiGroups" (list "") "resources" (list "secrets") "verbs" (list "get")))
+}}
+{{- $enabled := dict
+  "kubeopera-api" .Values.kubeoperaApi.enabled
+  "app-controller" .Values.controllers.app.enabled
+  "tenant-controller" .Values.controllers.tenant.enabled
+  "advisor-controller" .Values.controllers.advisor.enabled
+}}
+{{- range $component := keys $rules | sortAlpha }}
+{{- if get $enabled $component }}
+{{- $ctx := dict "root" $ "component" $component }}
+{{- $name := include "cloudrunner.name" $ctx }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+rules:
+  {{- toYaml (get $rules $component) | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}
+{{- if .Values.controllers.hostCluster.enabled }}
+{{- $ctx := dict "root" . "component" "host-cluster-controller" }}
+{{- $name := include "cloudrunner.name" $ctx }}
+---
+# host-cluster-controller only watches its own namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+rules:
+  - apiGroups: [kubeopera.io]
+    resources: [hostclusters]
+    verbs: [get, list, watch, update, patch]
+  - apiGroups: [kubeopera.io]
+    resources: [hostclusters/status]
+    verbs: [get, update, patch]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

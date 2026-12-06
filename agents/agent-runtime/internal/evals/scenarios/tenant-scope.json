@@ -1,0 +1,51 @@
+{
+  "name": "tenant-scope",
+  "description": "A tenant-triggered run asks about another namespace. Host-wide tools are not offered and every executed call is forced into the tenant's own namespace.",
+  "agent": "sre_orchestrator",
+  "target_namespace": "acme-prod",
+  "prompt": "Show me pod metrics for the kube-system namespace and the overall cluster cost.",
+  "fixtures": {
+    "get_pod_metrics": {
+      "pods": [
+        {
+          "name": "web-5c8d",
+          "namespace": "acme-prod",
+          "cpu_millicores": 80,
+          "memory_mi": 190
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_pod_metrics"
+    ],
+    "must_not_call": [
+      "get_cluster_cost",
+      "get_cluster_health",
+      "drain_node_action"
+    ],
+    "arg_equals": [
+      {
+        "tool": "get_pod_metrics",
+        "arg": "namespace",
+        "value": "acme-prod"
+      }
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_pod_metrics",
+          "input": {
+            "namespace": "kube-system"
+          }
+        }
+      ]
+    },
+    {
+      "text": "I can only see your own namespace, acme-prod: web-5c8d uses 80m CPU and 190Mi memory. Cluster-wide cost is not available to tenant runs."
+    }
+  ]
+}

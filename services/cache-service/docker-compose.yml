@@ -1,0 +1,20 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  cache-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      CACHE_TYPE: redis
+      REDIS_ADDR: redis:6379
+      HTTP_PORT: "8080"
+      GRPC_PORT: "9090"
+    ports:
+      - "8083:8080"
+      - "9090:9090"
+    depends_on:
+      - redis

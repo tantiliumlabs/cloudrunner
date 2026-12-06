@@ -1,0 +1,24 @@
+version: "3.9"
+
+services:
+  security-collector:
+    container_name: security_collector
+    networks:
+      - orchestra-net
+    env_file:
+      - .env
+    build:
+      context: .
+      dockerfile: Dockerfile
+      tags:
+        - security_collector
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+    ports:
+      - "8084:8084"
+      - "50051:50051"
+
+networks:
+  orchestra-net:
+    external: true
+    name: orchestra-net

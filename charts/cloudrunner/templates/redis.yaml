@@ -1,0 +1,59 @@
+{{- if .Values.redis.bundled.enabled }}
+{{- $ctx := dict "root" . "component" "redis" }}
+{{- $name := include "cloudrunner.name" $ctx }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "cloudrunner.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: redis
+      port: {{ .Values.redis.port }}
+      targetPort: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "cloudrunner.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cloudrunner.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      {{- include "cloudrunner.podCommon" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        runAsUser: 999
+        runAsGroup: 999
+      containers:
+        - name: redis
+          image: {{ .Values.redis.bundled.image }}
+          imagePullPolicy: {{ .Values.global.thirdPartyImagePullPolicy }}
+          # A cache only: no persistence.
+          args: ["--save", "", "--appendonly", "no"]
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            tcpSocket: {port: redis}
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.redis.bundled.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - {name: data, emptyDir: {}}
+{{- end }}

@@ -1,0 +1,10 @@
+# Maintainers who review each area. See MAINTAINERS.md and GOVERNANCE.md.
+# Split into per-area teams as maintainers join.
+
+*                 @tantiliumlabs/cloudrunner-maintainers
+
+/services/        @tantiliumlabs/cloudrunner-maintainers
+/controllers/     @tantiliumlabs/cloudrunner-maintainers
+/agents/          @tantiliumlabs/cloudrunner-maintainers
+/pkg/             @tantiliumlabs/cloudrunner-maintainers
+/.github/         @tantiliumlabs/cloudrunner-maintainers

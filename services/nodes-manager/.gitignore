@@ -1,0 +1,25 @@
+# Local secrets
+.env
+.env.*
+!.env.example
+!.env.template
+
+# Build outputs
+bin/
+manager
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Coverage
+*.cover
+coverprofile
+coverage.*
+
+# Editor / OS junk
+.idea/
+.vscode/
+.DS_Store

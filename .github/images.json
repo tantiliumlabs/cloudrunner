@@ -1,0 +1,167 @@
+[
+  {
+    "name": "advisor-controller",
+    "context": "controllers/advisor-controller",
+    "dockerfile": "controllers/advisor-controller/Dockerfile"
+  },
+  {
+    "name": "app-controller",
+    "context": ".",
+    "dockerfile": "controllers/app-controller/Dockerfile"
+  },
+  {
+    "name": "host-cluster-controller",
+    "context": ".",
+    "dockerfile": "controllers/host-cluster-controller/Dockerfile"
+  },
+  {
+    "name": "tenant-controller",
+    "context": "controllers/tenant-controller",
+    "dockerfile": "controllers/tenant-controller/Dockerfile"
+  },
+  {
+    "name": "action-agent-srv",
+    "context": "agents/action-agent-srv",
+    "dockerfile": "agents/action-agent-srv/Dockerfile"
+  },
+  {
+    "name": "agent-runtime",
+    "context": "agents/agent-runtime",
+    "dockerfile": "agents/agent-runtime/Dockerfile"
+  },
+  {
+    "name": "analysis-agent-srv",
+    "context": "agents/analysis-agent-srv",
+    "dockerfile": "agents/analysis-agent-srv/Dockerfile"
+  },
+  {
+    "name": "app-advisor-srv",
+    "context": "agents/app-advisor-srv",
+    "dockerfile": "agents/app-advisor-srv/Dockerfile"
+  },
+  {
+    "name": "feedback-agent-srv",
+    "context": "agents/feedback-agent-srv",
+    "dockerfile": "agents/feedback-agent-srv/Dockerfile"
+  },
+  {
+    "name": "kubeopera-ai",
+    "context": "agents/kubeopera-ai",
+    "dockerfile": "agents/kubeopera-ai/Dockerfile"
+  },
+  {
+    "name": "observability-agent-srv",
+    "context": "agents/observability-agent-srv",
+    "dockerfile": "agents/observability-agent-srv/Dockerfile"
+  },
+  {
+    "name": "recommendation-agent-srv",
+    "context": "agents/recommendation-agent-srv",
+    "dockerfile": "agents/recommendation-agent-srv/Dockerfile"
+  },
+  {
+    "name": "anomaly-detector",
+    "context": "services/anomaly-detector",
+    "dockerfile": "services/anomaly-detector/Dockerfile"
+  },
+  {
+    "name": "apm-gateway",
+    "context": "services/apm-gateway",
+    "dockerfile": "services/apm-gateway/Dockerfile"
+  },
+  {
+    "name": "app-service",
+    "context": "services/app-service",
+    "dockerfile": "services/app-service/Dockerfile"
+  },
+  {
+    "name": "auth-service",
+    "context": "services/auth-service",
+    "dockerfile": "services/auth-service/Dockerfile"
+  },
+  {
+    "name": "build-service",
+    "context": "services/build-service",
+    "dockerfile": "services/build-service/Dockerfile"
+  },
+  {
+    "name": "cache-service",
+    "context": "services/cache-service",
+    "dockerfile": "services/cache-service/Dockerfile"
+  },
+  {
+    "name": "cicd-gateway",
+    "context": "services/cicd-gateway",
+    "dockerfile": "services/cicd-gateway/Dockerfile"
+  },
+  {
+    "name": "cluster-provisioner",
+    "context": "services/cluster-provisioner",
+    "dockerfile": "services/cluster-provisioner/Dockerfile"
+  },
+  {
+    "name": "incident-manager",
+    "context": "services/incident-manager",
+    "dockerfile": "services/incident-manager/Dockerfile"
+  },
+  {
+    "name": "kubeopera-api",
+    "context": "services/kubeopera-api",
+    "dockerfile": "services/kubeopera-api/docker/Dockerfile"
+  },
+  {
+    "name": "log-gateway",
+    "context": "services/log-gateway",
+    "dockerfile": "services/log-gateway/Dockerfile"
+  },
+  {
+    "name": "nodes-manager",
+    "context": "services/nodes-manager",
+    "dockerfile": "services/nodes-manager/Dockerfile"
+  },
+  {
+    "name": "predictive-scaler",
+    "context": "services/predictive-scaler",
+    "dockerfile": "services/predictive-scaler/Dockerfile"
+  },
+  {
+    "name": "rca-engine",
+    "context": "services/rca-engine",
+    "dockerfile": "services/rca-engine/Dockerfile"
+  },
+  {
+    "name": "security-api",
+    "context": "services/security-api",
+    "dockerfile": "services/security-api/Dockerfile"
+  },
+  {
+    "name": "security-collector",
+    "context": "services/security-collector",
+    "dockerfile": "services/security-collector/Dockerfile"
+  },
+  {
+    "name": "security-cron",
+    "context": "services/security-cron",
+    "dockerfile": "services/security-cron/Dockerfile"
+  },
+  {
+    "name": "slo-manager",
+    "context": "services/slo-manager",
+    "dockerfile": "services/slo-manager/Dockerfile"
+  },
+  {
+    "name": "terraform-runner",
+    "context": "services/terraform-runner",
+    "dockerfile": "services/terraform-runner/Dockerfile"
+  },
+  {
+    "name": "tracing-gateway",
+    "context": "services/tracing-gateway",
+    "dockerfile": "services/tracing-gateway/Dockerfile"
+  },
+  {
+    "name": "workflow-manager",
+    "context": "services/workflow-manager",
+    "dockerfile": "services/workflow-manager/Dockerfile"
+  }
+]

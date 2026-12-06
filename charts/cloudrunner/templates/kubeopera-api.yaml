@@ -1,0 +1,130 @@
+{{- if .Values.kubeoperaApi.enabled }}
+{{- $ctx := dict "root" . "component" "kubeopera-api" }}
+{{- $name := include "cloudrunner.name" $ctx }}
+{{- $v := .Values.kubeoperaApi }}
+{{- $db := .Values.database }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "cloudrunner.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $v.port }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ $v.replicas }}
+  selector:
+    matchLabels:
+      {{- include "cloudrunner.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cloudrunner.selectorLabels" $ctx | nindent 8 }}
+      annotations:
+        checksum/values: {{ toJson (list $v $db .Values.redis) | sha256sum | trunc 16 }}
+    spec:
+      serviceAccountName: {{ $name }}
+      {{- include "cloudrunner.podCommon" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        runAsUser: 1000
+        runAsGroup: 1000
+      initContainers:
+        {{- if $db.bundled.enabled }}
+        {{- include "cloudrunner.waitForDb" . | nindent 8 }}
+        {{- end }}
+        - name: migrate
+          image: {{ include "cloudrunner.image" (dict "root" . "image" $v.image) }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command: ["/app/kubeopera-migrate", "--command=up", "--dir=/app/migrations"]
+          env:
+            - {name: DB_HOST, value: {{ include "cloudrunner.dbHost" . | quote }}}
+            - {name: DB_PORT, value: {{ $db.port | quote }}}
+            - {name: DB_USER, value: {{ $db.user | quote }}}
+            - {name: DB_NAME, value: {{ $db.name | quote }}}
+            - {name: DB_SSLMODE, value: {{ $db.sslMode | quote }}}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cloudrunner.dbPasswordSecret" . }}
+                  key: {{ $db.passwordKey }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+      containers:
+        - name: kubeopera-api
+          image: {{ include "cloudrunner.image" (dict "root" . "image" $v.image) }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $v.port }}
+          env:
+            - {name: PORT, value: {{ $v.port | quote }}}
+            - {name: ENVIRONMENT, value: {{ .Values.global.environment | quote }}}
+            - {name: LOG_LEVEL, value: {{ .Values.global.logLevel | quote }}}
+            - {name: DB_HOST, value: {{ include "cloudrunner.dbHost" . | quote }}}
+            - {name: DB_PORT, value: {{ $db.port | quote }}}
+            - {name: DB_USER, value: {{ $db.user | quote }}}
+            - {name: DB_NAME, value: {{ $db.name | quote }}}
+            - {name: DB_SSLMODE, value: {{ $db.sslMode | quote }}}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cloudrunner.dbPasswordSecret" . }}
+                  key: {{ $db.passwordKey }}
+            - {name: REDIS_HOST, value: {{ include "cloudrunner.redisHost" . | quote }}}
+            - {name: REDIS_PORT, value: {{ .Values.redis.port | quote }}}
+            - {name: AUTH_SERVICE_BASE_URL, value: {{ include "cloudrunner.authUrl" . | quote }}}
+            - {name: AUTH_JWKS_URL, value: {{ printf "%s/.well-known/jwks.json" (include "cloudrunner.authUrl" .) | quote }}}
+            - {name: TENANT_NAMESPACE, value: {{ .Release.Namespace | quote }}}
+            - {name: FLUX_GIT_SECRET_NAMESPACE, value: {{ .Release.Namespace | quote }}}
+            - {name: APP_CONTROLLER_ENABLED, value: {{ and .Values.controllers.app.enabled (ne $v.fluxGitUrl "") | toString | quote }}}
+            {{- with $v.fluxGitUrl }}
+            - {name: FLUX_GIT_URL, value: {{ . | quote }}}
+            {{- end }}
+            {{- with $v.appsDomainSuffix }}
+            - {name: APPS_DOMAIN_SUFFIX, value: {{ . | quote }}}
+            {{- end }}
+            {{- include "cloudrunner.secretEnv" (dict "root" . "name" "JWT_SECRET" "key" "KUBEOPERA_JWT_SECRET") | nindent 12 }}
+            {{- include "cloudrunner.secretEnv" (dict "root" . "name" "AUTH_JWT_ACCESS_SECRET" "key" "JWT_ACCESS_SECRET") | nindent 12 }}
+            {{- include "cloudrunner.secretEnv" (dict "root" . "name" "INTERNAL_API_KEY") | nindent 12 }}
+            {{- include "cloudrunner.secretEnv" (dict "root" . "name" "AUTH_SERVICE_INTERNAL_API_KEY" "key" "INTERNAL_API_KEY") | nindent 12 }}
+            {{- with $v.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: cache, mountPath: /app/cache}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: cache, emptyDir: {}}
+{{- end }}

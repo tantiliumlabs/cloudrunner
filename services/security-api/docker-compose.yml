@@ -1,0 +1,30 @@
+version: "3.9"
+services:      
+  security_service:
+    container_name: security_api
+    networks:
+      - orchestra-net
+    env_file:
+      - .env
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS}
+      HTTP_PORT: ${HTTP_PORT}
+      GRPC_PORT: ${GRPC_PORT}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      RABBITMQ_EXCHANGE: ${RABBITMQ_EXCHANGE}
+      RABBITMQ_ROUTING_KEY: ${RABBITMQ_ROUTING_KEY}
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE}
+      RABBITMQ_PREFETCH: ${RABBITMQ_PREFETCH}
+    ports:
+      - "8086:8086"
+      - "50053:50053"
+    restart: always
+
+networks:
+  orchestra-net:
+    external: true
+    name: orchestra-net

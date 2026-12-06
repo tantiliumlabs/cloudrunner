@@ -1,0 +1,27 @@
+Tantilium CloudRunner
+Copyright 2026 The CloudRunner Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+"Tantilium" and "Tantilium CloudRunner" are trademarks of their owner. The
+Apache License does not grant permission to use them; see the Trademarks
+section of README.md.
+
+-------------------------------------------------------------------------------
+Third-party software under the Mozilla Public License 2.0
+-------------------------------------------------------------------------------
+
+The following dependencies are distributed under the Mozilla Public License,
+Version 2.0 (https://mozilla.org/MPL/2.0/). They are used unmodified, as Go
+modules fetched at build time; their source is available at the URLs below.
+
+  github.com/hashicorp/errwrap          https://github.com/hashicorp/errwrap
+  github.com/hashicorp/go-multierror    https://github.com/hashicorp/go-multierror
+  github.com/hashicorp/go-version       https://github.com/hashicorp/go-version
+  github.com/hashicorp/terraform-exec   https://github.com/hashicorp/terraform-exec
+  github.com/hashicorp/terraform-json   https://github.com/hashicorp/terraform-json
+  github.com/riverqueue/river           https://github.com/riverqueue/river
+
+All other dependencies are under the Apache-2.0, MIT, BSD-2-Clause,
+BSD-3-Clause or ISC licences. Their notices ship with their source in each
+module's dependency tree.

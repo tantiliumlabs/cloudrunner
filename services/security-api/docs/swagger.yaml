@@ -1,0 +1,906 @@
+basePath: /api/v1
+definitions:
+  domain.AffectedImage:
+    properties:
+      critical_count:
+        type: integer
+      high_count:
+        type: integer
+      image_name:
+        type: string
+    type: object
+  domain.CISCheck:
+    properties:
+      check_id:
+        type: string
+      description:
+        type: string
+      remediation:
+        type: string
+      severity:
+        type: string
+      status:
+        type: string
+    type: object
+  domain.ComplianceSummary:
+    properties:
+      compliance_percent:
+        type: number
+      failing_workloads:
+        type: integer
+      passing_workloads:
+        type: integer
+      top_failing_policies:
+        items:
+          $ref: '#/definitions/domain.PolicyFailure'
+        type: array
+      total_workloads:
+        type: integer
+    type: object
+  domain.ConfigDriftSummary:
+    properties:
+      apiserver_hardening:
+        $ref: '#/definitions/domain.HardeningStatus'
+      cis_score:
+        type: number
+      failed_checks:
+        type: integer
+      kubelet_hardening:
+        $ref: '#/definitions/domain.HardeningStatus'
+      passed_checks:
+        type: integer
+      top_failing_checks:
+        items:
+          $ref: '#/definitions/domain.CISCheck'
+        type: array
+      total_checks:
+        type: integer
+    type: object
+  domain.DashboardSummary:
+    properties:
+      cluster_id:
+        type: string
+      compliance_summary:
+        $ref: '#/definitions/domain.ComplianceSummary'
+      config_drift_summary:
+        $ref: '#/definitions/domain.ConfigDriftSummary'
+      last_updated:
+        type: string
+      network_security_summary:
+        $ref: '#/definitions/domain.NetworkSecuritySummary'
+      overall_score:
+        type: number
+      rbac_risk_summary:
+        $ref: '#/definitions/domain.RBACRiskSummary'
+      recommended_actions:
+        items:
+          $ref: '#/definitions/domain.RecommendedAction'
+        type: array
+      runtime_threats_summary:
+        $ref: '#/definitions/domain.RuntimeThreatsSummary'
+      score_trend_7_days:
+        type: number
+      score_trend_30_days:
+        type: number
+      secrets_hygiene_summary:
+        $ref: '#/definitions/domain.SecretsHygieneSummary'
+      supply_chain_summary:
+        $ref: '#/definitions/domain.SupplyChainSummary'
+      top_risks:
+        items:
+          $ref: '#/definitions/domain.RiskItem'
+        type: array
+      vulnerability_summary:
+        $ref: '#/definitions/domain.VulnerabilitySummary'
+      workload_risk_heatmap:
+        items:
+          $ref: '#/definitions/domain.WorkloadRisk'
+        type: array
+    type: object
+  domain.HardeningStatus:
+    properties:
+      compliance_score:
+        type: number
+      enabled:
+        type: boolean
+      missing_settings:
+        items:
+          type: string
+        type: array
+    type: object
+  domain.NamespaceVulns:
+    properties:
+      critical_count:
+        type: integer
+      high_count:
+        type: integer
+      namespace:
+        type: string
+    type: object
+  domain.NetworkFlow:
+    properties:
+      count:
+        type: integer
+      destination_namespace:
+        type: string
+      destination_pod:
+        type: string
+      port:
+        type: integer
+      protocol:
+        type: string
+      source_namespace:
+        type: string
+      source_pod:
+        type: string
+      verdict:
+        type: string
+    type: object
+  domain.NetworkSecuritySummary:
+    properties:
+      allowed_connections_24h:
+        type: integer
+      blocked_connections_24h:
+        type: integer
+      namespaces_without_policies:
+        items:
+          type: string
+        type: array
+      top_blocked_flows:
+        items:
+          $ref: '#/definitions/domain.NetworkFlow'
+        type: array
+    type: object
+  domain.PolicyFailure:
+    properties:
+      failure_count:
+        type: integer
+      message:
+        type: string
+      namespace:
+        type: string
+      policy_name:
+        type: string
+      severity:
+        type: string
+    type: object
+  domain.PrivilegedRole:
+    properties:
+      name:
+        type: string
+      namespace:
+        type: string
+      permissions:
+        items:
+          type: string
+        type: array
+      risk_level:
+        type: string
+    type: object
+  domain.ProvenanceInfo:
+    properties:
+      images_with_provenance:
+        type: integer
+      images_without_provenance:
+        items:
+          type: string
+        type: array
+      total_images:
+        type: integer
+    type: object
+  domain.RBACRiskSummary:
+    properties:
+      privileged_role_count:
+        type: integer
+      risky_bindings:
+        items:
+          $ref: '#/definitions/domain.RiskyBinding'
+        type: array
+      stale_service_accounts:
+        type: integer
+      top_privileged_roles:
+        items:
+          $ref: '#/definitions/domain.PrivilegedRole'
+        type: array
+    type: object
+  domain.RBACSummary:
+    properties:
+      privileged_role_count:
+        type: integer
+      risky_bindings:
+        items:
+          $ref: '#/definitions/domain.RiskyBinding'
+        type: array
+      stale_service_accounts:
+        type: integer
+      top_privileged_roles:
+        items:
+          $ref: '#/definitions/domain.PrivilegedRole'
+        type: array
+    type: object
+  domain.Recommendation:
+    properties:
+      action:
+        type: string
+      category:
+        type: string
+      description:
+        type: string
+      estimated_impact:
+        type: string
+      priority:
+        type: integer
+    type: object
+  domain.RecommendedAction:
+    properties:
+      action:
+        type: string
+      category:
+        type: string
+      description:
+        type: string
+      estimated_impact:
+        type: string
+      priority:
+        type: integer
+    type: object
+  domain.RiskItem:
+    properties:
+      category:
+        type: string
+      count:
+        type: integer
+      description:
+        type: string
+      impact:
+        type: string
+      severity:
+        type: string
+    type: object
+  domain.RiskPriority:
+    properties:
+      category:
+        type: string
+      count:
+        type: integer
+      description:
+        type: string
+      impact:
+        type: string
+      severity:
+        type: string
+    type: object
+  domain.RiskyBinding:
+    properties:
+      name:
+        type: string
+      namespace:
+        type: string
+      risk_reasons:
+        items:
+          type: string
+        type: array
+      risk_score:
+        type: number
+      role_name:
+        type: string
+      subjects:
+        items:
+          type: string
+        type: array
+    type: object
+  domain.RuntimeAlert:
+    properties:
+      namespace:
+        type: string
+      output:
+        type: string
+      pod_name:
+        type: string
+      priority:
+        type: string
+      rule:
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+      timestamp:
+        type: string
+    type: object
+  domain.RuntimeThreatsSummary:
+    properties:
+      alerts_24h:
+        type: integer
+      mitre_tactics:
+        additionalProperties:
+          type: integer
+        type: object
+      recent_alerts:
+        items:
+          $ref: '#/definitions/domain.RuntimeAlert'
+        type: array
+    type: object
+  domain.ScannerOverride:
+    properties:
+      by:
+        type: string
+      mode:
+        type: string
+      until:
+        type: string
+    type: object
+  domain.ScannerSchedule:
+    properties:
+      days:
+        items:
+          type: integer
+        type: array
+      duration_minutes:
+        type: integer
+      enabled:
+        type: boolean
+      start_time:
+        description: StartTime is "HH:MM" in Timezone.
+        type: string
+      timezone:
+        description: Timezone is an IANA name such as "UTC" or "Europe/London".
+        type: string
+    type: object
+  domain.ScannerState:
+    properties:
+      desired:
+        description: |-
+          Desired is the replicas (or, for a DaemonSet, nodes) it should run on;
+          Ready is how many are up.
+        type: integer
+      error:
+        type: string
+      kind:
+        type: string
+      name:
+        type: string
+      namespace:
+        type: string
+      paused:
+        type: boolean
+      ready:
+        type: integer
+      workload:
+        type: string
+    type: object
+  domain.SecretInfo:
+    properties:
+      age_days:
+        type: integer
+      created_at:
+        type: string
+      is_managed:
+        type: boolean
+      is_used:
+        type: boolean
+      last_rotated:
+        type: string
+      name:
+        type: string
+      namespace:
+        type: string
+    type: object
+  domain.SecretsHygieneSummary:
+    properties:
+      average_rotation_age_days:
+        type: number
+      secrets_expiring_soon:
+        type: integer
+      stale_secrets:
+        type: integer
+      top_stale_secrets:
+        items:
+          $ref: '#/definitions/domain.SecretInfo'
+        type: array
+      unmanaged_secrets:
+        type: integer
+    type: object
+  domain.SecurityPostureReport:
+    properties:
+      cluster_id:
+        type: string
+      compliance:
+        $ref: '#/definitions/domain.ComplianceSummary'
+      configuration_drift:
+        $ref: '#/definitions/domain.ConfigDriftSummary'
+      id:
+        type: string
+      network_security:
+        $ref: '#/definitions/domain.NetworkSecuritySummary'
+      overall_score:
+        type: number
+      rbac_risks:
+        $ref: '#/definitions/domain.RBACRiskSummary'
+      runtime_threats:
+        $ref: '#/definitions/domain.RuntimeThreatsSummary'
+      secrets_hygiene:
+        $ref: '#/definitions/domain.SecretsHygieneSummary'
+      supply_chain:
+        $ref: '#/definitions/domain.SupplyChainSummary'
+      timestamp:
+        type: string
+      vulnerabilities:
+        $ref: '#/definitions/domain.VulnerabilitySummary'
+      workload_risk_heatmap:
+        items:
+          $ref: '#/definitions/domain.WorkloadRisk'
+        type: array
+    type: object
+  domain.SupplyChainSummary:
+    properties:
+      images_without_sbom:
+        items:
+          type: string
+        type: array
+      provenance_status:
+        $ref: '#/definitions/domain.ProvenanceInfo'
+      sbom_coverage_percent:
+        type: number
+      signed_images_percent:
+        type: number
+      signing_check_configured:
+        type: boolean
+      total_images:
+        type: integer
+      unsigned_images:
+        items:
+          type: string
+        type: array
+    type: object
+  domain.VulnerabilityFinding:
+    properties:
+      fixed_version:
+        type: string
+      image_name:
+        type: string
+      installed_version:
+        type: string
+      namespace:
+        type: string
+      pkg_name:
+        type: string
+      severity:
+        type: string
+      vulnerability_id:
+        type: string
+      workload:
+        type: string
+      workload_kind:
+        type: string
+    type: object
+  domain.VulnerabilitySummary:
+    properties:
+      critical_count:
+        type: integer
+      high_count:
+        type: integer
+      low_count:
+        type: integer
+      medium_count:
+        type: integer
+      top_affected_images:
+        items:
+          $ref: '#/definitions/domain.AffectedImage'
+        type: array
+      top_affected_namespaces:
+        items:
+          $ref: '#/definitions/domain.NamespaceVulns'
+        type: array
+      top_findings:
+        items:
+          $ref: '#/definitions/domain.VulnerabilityFinding'
+        type: array
+    type: object
+  domain.WorkloadRisk:
+    properties:
+      exposure_score:
+        type: number
+      namespace:
+        type: string
+      overall_risk_score:
+        type: number
+      risk_level:
+        type: string
+      vulnerability_score:
+        type: number
+      workload_name:
+        type: string
+      workload_type:
+        type: string
+    type: object
+  handler.startRequest:
+    properties:
+      duration_minutes:
+        description: DurationMinutes defaults to the schedule's duration.
+        type: integer
+    type: object
+  services.ScannerStatus:
+    properties:
+      apply_error:
+        description: ApplyError is set when the last attempt to change the cluster
+          failed.
+        type: string
+      next_start:
+        type: string
+      now:
+        type: string
+      override:
+        $ref: '#/definitions/domain.ScannerOverride'
+      reason:
+        type: string
+      run:
+        type: boolean
+      scanners:
+        items:
+          $ref: '#/definitions/domain.ScannerState'
+        type: array
+      schedule:
+        $ref: '#/definitions/domain.ScannerSchedule'
+      until:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+    type: object
+info:
+  contact: {}
+  description: Security posture API for dashboards and external consumers.
+  title: Security API
+  version: "1.0"
+paths:
+  /api/v1/posture/compliance:
+    get:
+      parameters:
+      - description: Cluster ID
+        in: query
+        name: clusterId
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.ComplianceSummary'
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Get compliance analytics
+      tags:
+      - analytics
+  /api/v1/posture/history:
+    get:
+      parameters:
+      - description: Cluster ID
+        in: query
+        name: clusterId
+        type: string
+      - description: Start time RFC3339
+        in: query
+        name: startTime
+        type: string
+      - description: End time RFC3339
+        in: query
+        name: endTime
+        type: string
+      - description: Max results
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/domain.SecurityPostureReport'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Get historical posture reports
+      tags:
+      - posture
+  /api/v1/posture/latest:
+    get:
+      parameters:
+      - description: Cluster ID
+        in: query
+        name: clusterId
+        type: string
+      - description: Cluster ID
+        in: header
+        name: X-Cluster-ID
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.SecurityPostureReport'
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            type: string
+      summary: Get latest security posture report
+      tags:
+      - posture
+  /api/v1/posture/rbac:
+    get:
+      parameters:
+      - description: Cluster ID
+        in: query
+        name: clusterId
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.RBACSummary'
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Get RBAC analytics
+      tags:
+      - analytics
+  /api/v1/posture/recommendations:
+    get:
+      parameters:
+      - description: Cluster ID
+        in: query
+        name: clusterId
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/domain.Recommendation'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Get recommendations
+      tags:
+      - recommendations
+  /api/v1/posture/risks:
+    get:
+      parameters:
+      - description: Cluster ID
+        in: query
+        name: clusterId
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/domain.RiskPriority'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Get risk priorities
+      tags:
+      - recommendations
+  /api/v1/posture/summary:
+    get:
+      parameters:
+      - description: Cluster ID
+        in: query
+        name: clusterId
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.DashboardSummary'
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Get security dashboard summary
+      tags:
+      - summary
+  /api/v1/posture/trend:
+    get:
+      parameters:
+      - description: Cluster ID
+        in: query
+        name: clusterId
+        type: string
+      - description: Window duration (e.g. 7d, 30d)
+        in: query
+        name: window
+        type: string
+      - description: Start time RFC3339
+        in: query
+        name: startTime
+        type: string
+      - description: End time RFC3339
+        in: query
+        name: endTime
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Get posture trend points
+      tags:
+      - posture
+  /api/v1/posture/vulnerabilities:
+    get:
+      parameters:
+      - description: Cluster ID
+        in: query
+        name: clusterId
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.VulnerabilitySummary'
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Get vulnerability analytics
+      tags:
+      - analytics
+  /api/v1/scanners:
+    get:
+      description: When the cluster scanners run, whether they should be running now
+        and why, and each scanner workload's state.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.ScannerStatus'
+      summary: Scanner schedule and state
+      tags:
+      - scanners
+  /api/v1/scanners/schedule:
+    put:
+      consumes:
+      - application/json
+      description: Days are 0 (Sunday) to 6 (Saturday); start_time is HH:MM in timezone;
+        duration 15–1440 minutes. A manual start or stop in force is kept.
+      parameters:
+      - description: Schedule
+        in: body
+        name: schedule
+        required: true
+        schema:
+          $ref: '#/definitions/domain.ScannerSchedule'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.ScannerStatus'
+      summary: Set the scanner schedule
+      tags:
+      - scanners
+  /api/v1/scanners/start:
+    post:
+      consumes:
+      - application/json
+      description: 'Runs the scanners for duration_minutes (default: the schedule''s
+        duration), whatever the schedule says.'
+      parameters:
+      - description: How long to run
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/handler.startRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.ScannerStatus'
+      summary: Start the scanners now
+      tags:
+      - scanners
+  /api/v1/scanners/stop:
+    post:
+      description: Inside a scheduled window they stay stopped until it ends; outside
+        one, this ends a manual start.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/services.ScannerStatus'
+      summary: Stop the scanners now
+      tags:
+      - scanners
+  /health:
+    get:
+      description: Returns service health status
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Health check
+      tags:
+      - health
+swagger: "2.0"

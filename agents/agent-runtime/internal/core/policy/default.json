@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "autonomy": {
+    "default": "observe",
+    "sre_orchestrator": "propose",
+    "incident_responder": "propose",
+    "node_ops": "propose"
+  },
+  "approval_ttl": "24h",
+  "rules": [
+    {
+      "name": "protect-system-namespaces",
+      "effects": ["write"],
+      "args": {"namespace": ["kube-system", "kube-public", "kube-node-lease", "flux-system", "cert-manager", "kyverno", "monitoring"]},
+      "decision": "deny",
+      "reason": "Agents never change platform system namespaces."
+    },
+    {
+      "name": "writes-need-a-person",
+      "effects": ["write", "side_effect"],
+      "decision": "require_approval",
+      "reason": "Every change an agent proposes is approved by a person first."
+    }
+  ]
+}

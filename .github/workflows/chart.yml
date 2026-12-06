@@ -1,0 +1,80 @@
+# Lint the Helm chart, and install it on a kind cluster with images built
+# from the change, the way hack/quickstart.sh --build does.
+name: Chart
+
+on:
+  pull_request:
+    paths:
+      - 'charts/**'
+      - 'hack/quickstart.sh'
+      - 'hack/chart-smoke-test.sh'
+      - 'services/auth-service/**'
+      - 'services/kubeopera-api/**'
+      - 'controllers/**'
+      - '.github/workflows/chart.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chart-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: CRDs match the controllers
+        run: |
+          # The chart ships the CRDs generated into each controller's
+          # config/crd (scripts/generate-crds.sh); they must not drift.
+          expected=$(mktemp -d)
+          cp controllers/*/config/crd/*.yaml "$expected"/
+          diff -r "$expected" charts/cloudrunner/crds
+      - name: Lint
+        run: helm lint charts/cloudrunner --namespace kubeopera-system --strict
+      - name: Render the main configurations
+        run: |
+          c=charts/cloudrunner
+          helm template t "$c" -n kubeopera-system >/dev/null
+          helm template t "$c" -n kubeopera-system \
+            --set database.bundled.enabled=false,database.host=db.example.com \
+            --set redis.bundled.enabled=false,redis.host=redis.example.com \
+            --set ingress.enabled=true,secrets.existingSecret=platform \
+            --set authService.jwtSigningAlg=HS256 >/dev/null
+          # Installing outside kubeopera-system must fail with a clear message.
+          if helm template t "$c" -n default >/dev/null 2>&1; then
+            echo "expected a failure outside kubeopera-system" >&2; exit 1
+          fi
+
+  e2e:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - uses: helm/kind-action@v1
+        with:
+          install_only: true
+      - name: Quickstart
+        env:
+          TIMEOUT: 6m
+          PRUNE_BUILD_CACHE: "1"
+        run: hack/quickstart.sh --build
+      - name: Smoke test
+        run: hack/chart-smoke-test.sh
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide
+          kubectl -n kubeopera-system describe pods | tail -n 200
+          for d in $(kubectl -n kubeopera-system get deploy,statefulset,job -o name); do
+            echo "=== $d"; kubectl -n kubeopera-system logs "$d" --all-containers --tail=80 || true
+          done
+          kubectl get events -A --sort-by=.lastTimestamp | tail -n 60
