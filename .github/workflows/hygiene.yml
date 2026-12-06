@@ -58,7 +58,7 @@ jobs:
       GOTOOLCHAIN: local   # go-licenses must run with the Go it was built with
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
       - run: go install "github.com/google/go-licenses/v2@${GO_LICENSES_VERSION}"
