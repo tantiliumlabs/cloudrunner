@@ -1,0 +1,94 @@
+{{- if .Values.database.bundled.enabled }}
+{{- $ctx := dict "root" . "component" "postgres" }}
+{{- $name := include "cloudrunner.name" $ctx }}
+{{- $db := .Values.database }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "cloudrunner.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: postgres
+      port: {{ $db.port }}
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "cloudrunner.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cloudrunner.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      {{- include "cloudrunner.podCommon" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: {{ $db.bundled.image }}
+          imagePullPolicy: {{ .Values.global.thirdPartyImagePullPolicy }}
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - {name: POSTGRES_DB, value: {{ $db.name | quote }}}
+            - {name: POSTGRES_USER, value: {{ $db.user | quote }}}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cloudrunner.dbPasswordSecret" . }}
+                  key: {{ $db.passwordKey }}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            {{- toYaml $db.bundled.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: run, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+        {{- if not $db.bundled.persistence.enabled }}
+        - {name: data, emptyDir: {}}
+        {{- end }}
+  {{- if $db.bundled.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $db.bundled.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $db.bundled.persistence.size }}
+  {{- end }}
+{{- end }}

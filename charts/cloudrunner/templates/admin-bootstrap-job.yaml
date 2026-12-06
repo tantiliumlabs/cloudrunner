@@ -1,0 +1,60 @@
+{{- if and .Values.admin.enabled .Values.authService.enabled }}
+{{- $ctx := dict "root" . "component" "admin-bootstrap" }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "cloudrunner.name" $ctx }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+  annotations:
+    # The endpoint creates or updates the account, so running it after every
+    # upgrade is safe and picks up a changed email or password.
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        {{- include "cloudrunner.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      {{- include "cloudrunner.podCommon" . | nindent 6 }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        runAsUser: 100
+        runAsGroup: 101
+      containers:
+        - name: bootstrap
+          image: {{ .Values.admin.image }}
+          imagePullPolicy: {{ .Values.global.thirdPartyImagePullPolicy }}
+          env:
+            - {name: AUTH_URL, value: {{ include "cloudrunner.authUrl" . | quote }}}
+            - {name: ADMIN_EMAIL, value: {{ .Values.admin.email | quote }}}
+            - {name: ADMIN_USERNAME, value: {{ .Values.admin.username | quote }}}
+            {{- include "cloudrunner.secretEnv" (dict "root" . "name" "ADMIN_PASSWORD") | nindent 12 }}
+            {{- include "cloudrunner.secretEnv" (dict "root" . "name" "INTERNAL_API_KEY") | nindent 12 }}
+          command:
+            - sh
+            - -ec
+            - |
+              until curl -fsS "$AUTH_URL/health" >/dev/null; do
+                echo "waiting for auth-service"; sleep 3
+              done
+              printf '{"email":"%s","username":"%s","password":"%s"}' \
+                "$ADMIN_EMAIL" "$ADMIN_USERNAME" "$ADMIN_PASSWORD" > /tmp/body.json
+              curl -fsS -X POST "$AUTH_URL/internal/bootstrap/super-admin" \
+                -H "Content-Type: application/json" \
+                -H "X-Api-Key: $INTERNAL_API_KEY" \
+                --data @/tmp/body.json -o /dev/null
+              echo "administrator $ADMIN_EMAIL is ready"
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+{{- end }}

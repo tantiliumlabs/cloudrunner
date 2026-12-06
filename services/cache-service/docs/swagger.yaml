@@ -1,0 +1,156 @@
+basePath: /
+definitions:
+  internal_adapters_handlers.CacheGetResponse:
+    properties:
+      found:
+        type: boolean
+      value:
+        type: string
+    type: object
+  internal_adapters_handlers.CacheSetRequest:
+    properties:
+      key:
+        type: string
+      ttl_seconds:
+        type: integer
+      value:
+        type: string
+    type: object
+  internal_adapters_handlers.ErrorResponse:
+    properties:
+      error:
+        type: string
+    type: object
+info:
+  contact: {}
+  description: Central cache microservice (HTTP + gRPC) with pluggable cache backends.
+  title: Cache Service API
+  version: "1.0"
+paths:
+  /cache:
+    post:
+      consumes:
+      - application/json
+      description: Stores a value in cache with optional TTL
+      parameters:
+      - description: Cache set payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_adapters_handlers.CacheSetRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_adapters_handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_adapters_handlers.ErrorResponse'
+      summary: Set cached value
+      tags:
+      - cache
+  /cache/{key}:
+    delete:
+      description: Deletes a cached value by key
+      parameters:
+      - description: Cache key
+        in: path
+        name: key
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_adapters_handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_adapters_handlers.ErrorResponse'
+      summary: Delete cached value
+      tags:
+      - cache
+    get:
+      description: Retrieves a cached value by key
+      parameters:
+      - description: Cache key
+        in: path
+        name: key
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_adapters_handlers.CacheGetResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_adapters_handlers.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_adapters_handlers.CacheGetResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_adapters_handlers.ErrorResponse'
+      summary: Get cached value
+      tags:
+      - cache
+    head:
+      description: Returns 200 if key exists, otherwise 404
+      parameters:
+      - description: Cache key
+        in: path
+        name: key
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: Bad Request
+        "404":
+          description: Not Found
+        "500":
+          description: Internal Server Error
+      summary: Check if cache key exists
+      tags:
+      - cache
+  /health:
+    get:
+      description: Returns service health status
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Health check
+      tags:
+      - health
+swagger: "2.0"

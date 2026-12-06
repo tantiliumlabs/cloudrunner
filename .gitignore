@@ -1,0 +1,9 @@
+# Local env files and build output never belong in the repo
+.env
+.env.*
+!.env.example
+bin/
+coverage.out
+*.test
+.idea/
+.vscode/

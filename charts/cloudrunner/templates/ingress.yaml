@@ -1,0 +1,40 @@
+{{- if .Values.ingress.enabled }}
+{{- $ctx := dict "root" . "component" "ingress" }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "cloudrunner.fullname" . }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ required "ingress.apiHost is required" .Values.ingress.apiHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "cloudrunner.name" (dict "root" . "component" "kubeopera-api") }}
+                port: {name: http}
+    - host: {{ required "ingress.authHost is required" .Values.ingress.authHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "cloudrunner.name" (dict "root" . "component" "auth-service") }}
+                port: {name: http}
+{{- end }}

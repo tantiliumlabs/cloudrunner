@@ -1,0 +1,73 @@
+# Contribution and supply-chain checks: DCO sign-off, secrets, licences and
+# committed binaries.
+name: Hygiene
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  GITLEAKS_VERSION: 8.30.1
+  GO_LICENSES_VERSION: v2.0.1
+
+jobs:
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: hack/check-dco.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          curl -fsSL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks
+      - name: Scan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            gitleaks git --redact --no-banner --log-opts="$BASE_SHA..$HEAD_SHA" .
+          else
+            gitleaks dir --redact --no-banner .
+          fi
+
+  binaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: hack/check-binaries.sh
+
+  licenses:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local   # go-licenses must run with the Go it was built with
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go install "github.com/google/go-licenses/v2@${GO_LICENSES_VERSION}"
+      - name: Check every module
+        run: |
+          failed=0
+          for m in $(hack/changed-modules.py | jq -r '.module[]'); do
+            echo "::group::$m"
+            if ! hack/check-licenses.sh "$m"; then echo "::error::$m: disallowed or unknown licence"; failed=1; fi
+            echo "::endgroup::"
+          done
+          exit $failed

@@ -1,0 +1,96 @@
+package ports
+
+import (
+	"context"
+	"time"
+
+	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/domain"
+)
+
+type RunRepository interface {
+	CreateRun(ctx context.Context, run *domain.AgentRun) error
+	UpdateRun(ctx context.Context, run *domain.AgentRun) error
+	GetRun(ctx context.Context, id string) (*domain.AgentRun, error)
+	ListRuns(ctx context.Context, filter RunFilter) ([]*domain.AgentRun, error)
+	SaveToolCall(ctx context.Context, tc *domain.AgentToolCall) error
+	ListToolCalls(ctx context.Context, runID string) ([]*domain.AgentToolCall, error)
+	// FailStaleRuns fails runs still pending or running that started before
+	// startedBefore, returning how many it changed.
+	FailStaleRuns(ctx context.Context, startedBefore time.Time, summary string) (int, error)
+}
+
+type RunFilter struct {
+	AgentType domain.AgentType
+	Status    domain.RunStatus
+	ClusterID string
+	// TenantID restricts to runs owned by this tenant -- set for a
+	// customer caller, left empty for super_admin's unrestricted listing.
+	TenantID string
+	Limit    int
+}
+
+type AgentRunner interface {
+	Execute(ctx context.Context, run *domain.AgentRun, sseSink chan<- domain.SSEEvent) error
+}
+
+// Chatter answers a chat conversation, streaming events to emit, and returns
+// the tokens it used (also on failure).
+type Chatter interface {
+	Chat(ctx context.Context, caller domain.ChatCaller, history []domain.ChatMessage, emit func(domain.ChatEvent)) (int64, error)
+}
+
+// ApprovalFilter narrows a listing. TenantID restricts to one tenant's
+// approvals (customer callers); empty lists all.
+type ApprovalFilter struct {
+	Status   domain.ApprovalStatus
+	TenantID string
+	RunID    string
+	Limit    int
+}
+
+// ApprovalRepository stores proposed changes.
+type ApprovalRepository interface {
+	CreateApproval(ctx context.Context, a *domain.Approval) error
+	GetApproval(ctx context.Context, id string) (*domain.Approval, error)
+	ListApprovals(ctx context.Context, f ApprovalFilter) ([]*domain.Approval, error)
+	// TransitionApproval moves an approval from one status to another only
+	// if it is still in `from`, recording who decided and any result. It
+	// returns domain.ErrApprovalNotPending when the approval has moved on, so
+	// two approvers can never both execute it.
+	TransitionApproval(ctx context.Context, id string, from, to domain.ApprovalStatus, decidedBy, note, result string) error
+}
+
+// Approvals is the approval workflow the HTTP layer drives.
+type Approvals interface {
+	ListApprovals(ctx context.Context, who domain.Approver, f ApprovalFilter) ([]*domain.Approval, error)
+	GetApproval(ctx context.Context, who domain.Approver, id string) (*domain.Approval, error)
+	Approve(ctx context.Context, who domain.Approver, id, reviewedHash, note string) (*domain.Approval, error)
+	Reject(ctx context.Context, who domain.Approver, id, note string) (*domain.Approval, error)
+}
+
+// UsageQuery selects metered model calls for a report.
+type UsageQuery struct {
+	TenantID   string // empty: every tenant (platform staff only)
+	AllTenants bool   // true with an empty TenantID lists every tenant; false limits to platform calls
+	From, To   time.Time
+	// GroupBy is one of tenant, model, agent, kind or day.
+	GroupBy string
+}
+
+// UsageRepository stores metered model calls.
+type UsageRepository interface {
+	RecordUsage(ctx context.Context, u *domain.LLMUsage) error
+	// SpendSince is a tenant's spend in US dollars since a time ("" is
+	// platform calls with no tenant).
+	SpendSince(ctx context.Context, tenantID string, since time.Time) (float64, error)
+	Totals(ctx context.Context, q UsageQuery) ([]domain.UsageTotal, error)
+	// RunTotals sums a run's calls and names the model of its latest call.
+	RunTotals(ctx context.Context, runID string) (domain.UsageTotal, string, error)
+}
+
+// RunQueue makes runs durable: Enqueue stores a new run and queues its
+// execution in one transaction, so a run is never stored without being
+// executed, nor executed without being stored.
+type RunQueue interface {
+	Enqueue(ctx context.Context, run *domain.AgentRun) error
+}

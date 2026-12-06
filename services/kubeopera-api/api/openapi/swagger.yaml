@@ -1,0 +1,105 @@
+openapi: 3.0.0
+info:
+  title: Kubeopera API
+  description: Kubernetes deployment management API
+  version: 2.0.0
+  contact:
+    name: API Support
+    url: https://github.com/tantiliumlabs/cloudrunner/issues
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Development server
+  - url: https://api.kubeopera.io/api/v1
+    description: Production server
+
+paths:
+  /apps:
+    get:
+      summary: List all apps
+      tags:
+        - Apps
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  apps:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/App'
+                  total:
+                    type: integer
+
+    post:
+      summary: Create new app
+      tags:
+        - Apps
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAppRequest'
+      responses:
+        '201':
+          description: App created successfully
+
+  /apps/{appId}:
+    get:
+      summary: Get app by ID
+      tags:
+        - Apps
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successful response
+        '404':
+          description: App not found
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    App:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+        cluster:
+          type: string
+
+    CreateAppRequest:
+      type: object
+      required:
+        - name
+        - cluster
+      properties:
+        name:
+          type: string
+        cluster:
+          type: string
+        source_type:
+          type: string

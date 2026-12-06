@@ -1,0 +1,38 @@
+version: "3.9"
+
+services:
+
+  security-cron:
+    container_name: security_cron
+    env_file:
+      - .env
+    build:
+      context: ../security-cron
+      dockerfile: Dockerfile
+    environment:
+      HTTP_PORT: 8089
+      CLUSTER_ID: default
+      SECURITYDATA_URL: ${SECURITYDATA_URL:-http://localhost:8086/}
+      TRIVY_CRON: "0 */12 * * *"
+      KYVERNO_CRON: "0 */2 * * *"
+      FALCO_CRON: "*/10 * * * *"
+      KUBE_BENCH_CRON: "0 2 * * *"
+      KUBE_AUDIT_CRON: "0 3 * * *"
+      RBAC_CRON: "0 */6 * * *"
+      SECRETS_CRON: "0 4 * * *"
+      NETWORK_CRON: "0 */12 * * *"
+      KUBECONFIG: /root/.kube/config
+    volumes:
+      # IMPORTANT: don't use "~" here; Compose won't expand it.
+      # Set KUBECONFIG_HOST_PATH to an absolute file path on the host.
+      - ${KUBECONFIG_HOST_PATH}:/root/.kube/config:ro
+    networks:
+      - orchestra-net
+    ports:
+      - "8089:8089"
+
+networks:
+  orchestra-net:
+    external: true
+    name: orchestra-net 
+

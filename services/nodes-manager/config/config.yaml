@@ -1,0 +1,79 @@
+app:
+  name: "node-service"
+  version: "1.0.0"
+  environment: "development"
+  port: 8098
+  graceful_timeout_seconds: 30
+
+kubernetes:
+  kubeconfig_path: ""
+  in_cluster: true
+  context_name: "default"
+
+cloud_aws:
+  enabled: true
+  region: "us-east-1"
+  access_key_id: "${AWS_ACCESS_KEY_ID}"
+  secret_access_key: "${AWS_SECRET_ACCESS_KEY}"
+  assume_role_arn: ""
+  subnet_id: "subnet-xxxxxxxx"
+  security_group_id: "sg-xxxxxxxx"
+  key_pair_name: "my-key-pair"
+  image_id: "ami-xxxxxxxx"
+  vpc_id: "vpc-xxxxxxxx"
+
+cloud_gcp:
+  enabled: false
+  project_id: "my-gcp-project"
+  region: "us-central1"
+  credentials_path: "/path/to/credentials.json"
+  service_account: "service-account@project.iam.gserviceaccount.com"
+  network: "default"
+  subnetwork: "default"
+
+cluster:
+  name: "production-cluster"
+  max_nodes: 100
+  min_nodes: 3
+  headroom_percentage: 15
+  scale_up_threshold: 80.0
+  scale_down_threshold: 30.0
+  bin_packing_strategy: "BEST_FIT"
+  auto_scaling_enabled: true
+  scan_interval_seconds: 60
+  cooldown_period_seconds: 300
+  dry_run_mode: false
+  auto_uncordon_enabled: true
+  auto_uncordon_grace_period_minutes: 15
+  allowed_instance_types:
+    AWS:
+      - "t3.medium"
+      - "t3.large"
+      - "t3.xlarge"
+      - "m5.large"
+      - "m5.xlarge"
+    GCP:
+      - "n1-standard-2"
+      - "n1-standard-4"
+      - "n1-highmem-4"
+
+metrics:
+  enabled: true
+  prometheus_url: "http://prometheus.monitoring:9090"
+  metrics_port: 8081
+  scrape_interval_seconds: 30
+
+database:
+  type: "postgres"
+  host: "localhost"
+  port: 5432
+  username: "node_service"
+  password: "${DB_PASSWORD}"
+  database: "node_service"
+  max_connections: 20
+  ssl_mode: "disable"
+
+logging:
+  level: "info"
+  format: "json"
+  output_path: "stdout"

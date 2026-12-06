@@ -1,0 +1,145 @@
+info:
+  contact: {}
+paths:
+  /health:
+    get:
+      description: Returns service health status
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Health check
+      tags:
+      - health
+  /trigger/all:
+    post:
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Trigger all scans
+      tags:
+      - triggers
+  /trigger/falco:
+    post:
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Trigger Falco runtime scan
+      tags:
+      - triggers
+  /trigger/kube-audit:
+    post:
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Trigger kube-audit scan
+      tags:
+      - triggers
+  /trigger/kube-bench:
+    post:
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Trigger kube-bench scan
+      tags:
+      - triggers
+  /trigger/kyverno:
+    post:
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Trigger Kyverno policy scan
+      tags:
+      - triggers
+  /trigger/network:
+    post:
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Trigger network policy scan
+      tags:
+      - triggers
+  /trigger/rbac:
+    post:
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Trigger RBAC audit
+      tags:
+      - triggers
+  /trigger/secrets:
+    post:
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Trigger secrets hygiene scan
+      tags:
+      - triggers
+  /trigger/trivy:
+    post:
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Trigger Trivy scan
+      tags:
+      - triggers
+swagger: "2.0"

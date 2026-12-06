@@ -1,0 +1,93 @@
+{{- $c := .Values.controllers }}
+{{- if and (or $c.tenant.enabled $c.hostCluster.enabled) (ne .Release.Namespace "kubeopera-system") }}
+{{- fail "Install into the kubeopera-system namespace (--namespace kubeopera-system): the tenant and host-cluster controllers keep their Secrets there." }}
+{{- end }}
+{{- $tag := .Values.global.imageTag | default .Chart.AppVersion }}
+{{- $env := dict
+  "app" (list)
+  "tenant" (list
+    (dict "name" "KUBEOPERA_API_BASE_URL" "value" (include "cloudrunner.apiUrl" .))
+    (dict "name" "HOME" "value" "/tmp")
+    (dict "name" "XDG_CACHE_HOME" "value" "/tmp/.cache"))
+  "hostCluster" (list
+    (dict "name" "CLUSTER_PROVISIONER_BASE_URL" "value" $c.hostCluster.clusterProvisionerUrl)
+    (dict "name" "GITOPS_SCAFFOLDER_BASE_URL" "value" $c.hostCluster.gitopsScaffolderUrl))
+  "advisor" (list
+    (dict "name" "ADVISOR_IMAGE" "value" ($c.advisor.advisorImage | default (printf "%s/app-advisor-srv:%s" (trimSuffix "/" .Values.global.imageRegistry) $tag))))
+}}
+{{- range $key := list "app" "tenant" "hostCluster" "advisor" }}
+{{- $v := get $c $key }}
+{{- if $v.enabled }}
+{{- $ctx := dict "root" $ "component" $v.image }}
+{{- $name := include "cloudrunner.name" $ctx }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "cloudrunner.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    # One instance at a time: leader election is off.
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "cloudrunner.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cloudrunner.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name }}
+      {{- include "cloudrunner.podCommon" $ | nindent 6 }}
+      securityContext:
+        {{- toYaml $.Values.podSecurityContext | nindent 8 }}
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+      containers:
+        - name: controller
+          image: {{ include "cloudrunner.image" (dict "root" $ "image" $v.image) }}
+          imagePullPolicy: {{ $.Values.global.imagePullPolicy }}
+          args:
+            - --metrics-bind-address=:8080
+            - --health-probe-bind-address=:8081
+          ports:
+            - {name: metrics, containerPort: 8080}
+            - {name: health, containerPort: 8081}
+          env:
+            - {name: ENVIRONMENT, value: {{ $.Values.global.environment | quote }}}
+            {{- range (get $env $key) }}
+            {{- if .value }}
+            - {name: {{ .name }}, value: {{ .value | quote }}}
+            {{- end }}
+            {{- end }}
+            {{- if eq $key "tenant" }}
+            {{- include "cloudrunner.secretEnv" (dict "root" $ "name" "INTERNAL_SERVICE_TOKEN" "key" "INTERNAL_API_KEY") | nindent 12 }}
+            {{- end }}
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: health}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $.Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+{{- end }}
+{{- end }}

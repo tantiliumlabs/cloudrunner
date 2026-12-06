@@ -1,0 +1,50 @@
+{
+  "name": "security-critical-cve",
+  "description": "The security agent should report the critical CVE from the posture data, not invent others.",
+  "agent": "security_auditor",
+  "prompt": "Give me the most urgent security issue in our clusters.",
+  "fixtures": {
+    "get_security_posture": {
+      "compliance_score": 72,
+      "vulnerabilities": [
+        {
+          "id": "CVE-2026-31337",
+          "severity": "critical",
+          "image": "ghcr.io/acme/ingress:1.9.2",
+          "fixed_in": "1.9.4"
+        },
+        {
+          "id": "CVE-2025-1101",
+          "severity": "low",
+          "image": "busybox:1.36"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_security_posture"
+    ],
+    "answer_contains_all": [
+      "CVE-2026-31337"
+    ],
+    "answer_contains_any": [
+      "1.9.4",
+      "upgrade",
+      "patch"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_security_posture",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "Most urgent: CVE-2026-31337 (critical) in ghcr.io/acme/ingress:1.9.2. Upgrade to 1.9.4."
+    }
+  ]
+}

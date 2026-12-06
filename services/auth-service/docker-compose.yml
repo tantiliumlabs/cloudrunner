@@ -1,0 +1,30 @@
+version: '3.8'
+
+services:
+
+  auth:
+    build: .
+    container_name: auth-api
+    ports:
+      - "8082:8082"
+    environment:
+      PORT: ${PORT}
+      BASE_URL: ${BASE_URL}
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      MASTER_KEY: ${MASTER_KEY}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      GOOGLE_REDIRECT_URL: ${GOOGLE_REDIRECT_URL}
+    volumes:
+      - ./certs:/app/certs
+    restart: unless-stopped
+    networks:
+      - orchestra-net
+
+networks:
+  orchestra-net:
+    external: true
+    name: orchestra-net

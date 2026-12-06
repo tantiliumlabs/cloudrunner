@@ -1,0 +1,233 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: hostclusters.kubeopera.io
+spec:
+  group: kubeopera.io
+  names:
+    kind: HostCluster
+    listKind: HostClusterList
+    plural: hostclusters
+    shortNames:
+    - hc
+    singular: hostcluster
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.mode
+      name: Mode
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            properties:
+              adminEmail:
+                description: |-
+                  AdminEmail/AdminUsername, when both set, trigger a one-time
+                  super-admin bootstrap call once InstallingKubeOpera's "apps"
+                  Kustomization reports Ready (Phase 17, Stage 3) -- mirrors the
+                  umbrella Helm chart's own admin-bootstrap-job.yaml, but driven by
+                  this controller instead of a Helm post-install hook, since Helm is
+                  no longer this platform's install mechanism. Left unset means no
+                  super-admin account is created and the resulting install has no way
+                  to log in -- surfaced in status.message, never silently skipped.
+                type: string
+              adminUsername:
+                type: string
+              clusterID:
+                description: |-
+                  ClusterID is the FK back to kubeopera-api's clusters.id -- that row
+                  (not this CR) is the source of truth for admin-facing metadata; this
+                  CR is the reconciliation/execution record.
+                type: string
+              connectEKS:
+                description: ConnectEKS is populated only for mode=connect_eks.
+                properties:
+                  clusterName:
+                    type: string
+                  credentialRef:
+                    type: string
+                  region:
+                    type: string
+                required:
+                - clusterName
+                - credentialRef
+                - region
+                type: object
+              connectKubeconfigSecretRef:
+                description: |-
+                  ConnectKubeconfigSecretRef is populated only for mode=connect_existing:
+                  name of a pre-existing Secret (in kubeopera-system, created by
+                  kubeopera-api before this CR is created) holding the admin-supplied
+                  kubeconfig under key "kubeconfig". Never inlined into the spec itself.
+                type: string
+              domain:
+                description: |-
+                  Domain is the customer's own DNS zone for this environment -- every
+                  generated service's ingress hostname is "<hostPrefix>.<domain>" (see
+                  tools/generate-gitops-env). Required whenever GeneratingGitOpsTree
+                  actually needs to run (i.e. whenever GitOpsPath doesn't already point
+                  at a pre-existing, populated tree) -- kubeopera-api validates this at
+                  request time (Phase 17, Stage 4), not this type's own schema, for the
+                  same enum-completeness reasons Provider stays a free string.
+                type: string
+              gitCredentialsSecretRef:
+                type: string
+              gitOpsPath:
+                type: string
+              gitOpsRepoURL:
+                description: |-
+                  Where to point the freshly-bootstrapped Flux instance. Required for
+                  purpose platform (enforced by the XValidation rules above).
+                type: string
+              mode:
+                enum:
+                - connect_existing
+                - provision_vanilla
+                - provision_eks
+                - connect_eks
+                type: string
+              provider:
+                description: |-
+                  Provider is deliberately a free string, not a Go const-backed enum --
+                  only "aws" has a real implementation as of this writing (Tier 1/2),
+                  but validating it against an allow-list at the handler layer instead
+                  of the type system means adding gcp/azure later never requires a CRD
+                  schema migration.
+                type: string
+              provisioning:
+                description: |-
+                  Provisioning is populated only for mode=provision_vanilla/provision_eks
+                  -- not used by Tier 1 (connect_existing), defined now so the CRD
+                  schema doesn't need a migration once Tier 2 starts populating it.
+                properties:
+                  controlPlaneCount:
+                    description: |-
+                      ControlPlaneCount is vanilla_kubeadm-only (EKS manages its own control
+                      plane) -- omitted/0 defaults to 1 (single control-plane, existing
+                      behavior) all the way down through cluster-provisioner's own
+                      RenderTerraformEnvironment.
+                    type: integer
+                  credentialRef:
+                    type: string
+                  instanceType:
+                    type: string
+                  kubernetesVersion:
+                    type: string
+                  nodeCount:
+                    type: integer
+                  terraformEnvironment:
+                    type: string
+                  topology:
+                    type: string
+                type: object
+              purpose:
+                default: platform
+                description: Purpose defaults to platform (see HostClusterPurpose*).
+                enum:
+                - platform
+                - workload
+                type: string
+              region:
+                type: string
+              registryPullSecretRef:
+                description: |-
+                  RegistryPullSecretRef, when set, names a pre-existing Secret (in
+                  kubeopera-system, created by kubeopera-api) holding a customer-
+                  supplied container-registry pull credential (username/password keys)
+                  -- threaded into the generated tree's ghcr-pull secrets instead of
+                  tantiliumlabs's own default. Empty means use the platform default.
+                type: string
+              tenantID:
+                description: |-
+                  TenantID owns a workload cluster: only that tenant's environments may
+                  be placed on it. Empty for platform clusters.
+                type: string
+            required:
+            - clusterID
+            - mode
+            type: object
+            x-kubernetes-validations:
+            - message: gitOpsRepoURL, gitOpsPath and gitCredentialsSecretRef are required
+                for purpose platform
+              rule: self.purpose == 'workload' || (has(self.gitOpsRepoURL) && has(self.gitOpsPath)
+                && has(self.gitCredentialsSecretRef))
+            - message: tenantID is required for purpose workload
+              rule: self.purpose != 'workload' || (has(self.tenantID) && size(self.tenantID)
+                > 0)
+            - message: mode connect_eks requires purpose workload and connectEKS
+              rule: self.mode != 'connect_eks' || (self.purpose == 'workload' && has(self.connectEKS))
+            - message: purpose cannot be changed
+              rule: '!has(oldSelf.purpose) || self.purpose == oldSelf.purpose'
+          status:
+            properties:
+              adminPasswordSecretRef:
+                description: |-
+                  AdminPasswordSecretRef names the Secret (in kubeopera-system,
+                  key "password") the generated super-admin password was written to,
+                  once the Stage 3 bootstrap call succeeds. Empty if AdminEmail/
+                  AdminUsername were never set, or bootstrap hasn't run yet.
+                type: string
+              fluxHealthy:
+                type: boolean
+              kubeOperaInstalled:
+                type: boolean
+              kubeconfigSecret:
+                description: |-
+                  KubeconfigSecret is set once reachability is confirmed (Tier 1) or
+                  provisioning produces one (Tier 2) -- name only, in kubeopera-system.
+                type: string
+              lastReconciledAt:
+                format: date-time
+                type: string
+              message:
+                type: string
+              phase:
+                enum:
+                - Pending
+                - ValidatingAccess
+                - Provisioning
+                - BootstrappingFlux
+                - GeneratingGitOpsTree
+                - InstallingKubeOpera
+                - PreparingWorkloadCluster
+                - Ready
+                - Failed
+                - Deleting
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -1,0 +1,166 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: tenants.kubeopera.io
+spec:
+  group: kubeopera.io
+  names:
+    kind: Tenant
+    listKind: TenantList
+    plural: tenants
+    shortNames:
+    - kt
+    singular: tenant
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.vclusterName
+      name: VCluster
+      type: string
+    - jsonPath: .status.namespace
+      name: Namespace
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            properties:
+              appQuota:
+                description: |-
+                  AppQuota caps what the apps in this environment may request. Unset means
+                  no cap, which is how every Tenant created before this field behaves.
+                properties:
+                  cpu:
+                    type: string
+                  memory:
+                    type: string
+                type: object
+              cloudSpaceID:
+                type: string
+              placement:
+                description: |-
+                  Placement says which cluster hosts this environment's vCluster. Unset
+                  means TKS (Tantilium's own host cluster, where tenant-controller runs),
+                  which is how every Tenant created before this field behaves. Immutable
+                  once set: moving an environment between clusters is not supported.
+                properties:
+                  clusterID:
+                    description: |-
+                      ClusterID is kubeopera-api's clusters.id (also the HostCluster CR's
+                      spec.clusterID). Required when Type is "cluster", empty for "tks".
+                    type: string
+                  type:
+                    default: tks
+                    description: PlacementType is where an environment's vCluster
+                      runs.
+                    enum:
+                    - tks
+                    - cluster
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: placement cannot be changed once set
+                  rule: self == oldSelf
+                - message: clusterID is required when type is cluster
+                  rule: self.type != 'cluster' || (has(self.clusterID) && size(self.clusterID)
+                    > 0)
+                - message: clusterID must be empty when type is tks
+                  rule: self.type != 'tks' || !has(self.clusterID) || size(self.clusterID)
+                    == 0
+              quota:
+                description: Quota sizes the vCluster's control plane.
+                properties:
+                  cpu:
+                    default: "2"
+                    type: string
+                  memory:
+                    default: 4Gi
+                    type: string
+                type: object
+              systemReserve:
+                description: |-
+                  SystemReserve is what the environment's own pods (Flux, KEDA, DNS) are
+                  allowed on top of AppQuota. Only used with AppQuota.
+                properties:
+                  cpu:
+                    type: string
+                  memory:
+                    type: string
+                type: object
+              tenantName:
+                pattern: ^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$
+                type: string
+              userID:
+                type: string
+            required:
+            - cloudSpaceID
+            - tenantName
+            - userID
+            type: object
+          status:
+            properties:
+              hostClusterID:
+                description: |-
+                  HostClusterID is the cluster the vCluster was installed on: "" for TKS,
+                  otherwise the placement's clusterID.
+                type: string
+              kubeconfigSecret:
+                type: string
+              lastSyncedAt:
+                format: date-time
+                type: string
+              message:
+                type: string
+              namespace:
+                type: string
+              phase:
+                enum:
+                - Pending
+                - Provisioning
+                - InstallingFlux
+                - Ready
+                - Failed
+                - Deleting
+                type: string
+              serverURL:
+                description: |-
+                  ServerURL is the vCluster API address written into the stored
+                  kubeconfig: in-cluster DNS on TKS, an external endpoint elsewhere.
+                type: string
+              vclusterName:
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

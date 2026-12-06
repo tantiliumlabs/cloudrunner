@@ -1,0 +1,720 @@
+basePath: /
+definitions:
+  domain.AffectedImage:
+    properties:
+      critical_count:
+        type: integer
+      high_count:
+        type: integer
+      image_name:
+        type: string
+    type: object
+  domain.CISCheck:
+    properties:
+      check_id:
+        type: string
+      description:
+        type: string
+      remediation:
+        type: string
+      severity:
+        type: string
+      status:
+        type: string
+    type: object
+  domain.ComplianceSummary:
+    properties:
+      compliance_percent:
+        type: number
+      failing_workloads:
+        type: integer
+      passing_workloads:
+        type: integer
+      top_failing_policies:
+        items:
+          $ref: '#/definitions/domain.PolicyFailure'
+        type: array
+      total_workloads:
+        type: integer
+    type: object
+  domain.ConfigDriftSummary:
+    properties:
+      apiserver_hardening:
+        $ref: '#/definitions/domain.HardeningStatus'
+      cis_score:
+        type: number
+      failed_checks:
+        type: integer
+      kubelet_hardening:
+        $ref: '#/definitions/domain.HardeningStatus'
+      passed_checks:
+        type: integer
+      top_failing_checks:
+        items:
+          $ref: '#/definitions/domain.CISCheck'
+        type: array
+      total_checks:
+        type: integer
+    type: object
+  domain.ControlCheck:
+    properties:
+      remediation:
+        type: string
+      severity:
+        type: string
+      status:
+        type: string
+      test_desc:
+        type: string
+      test_number:
+        type: string
+    type: object
+  domain.ControlGroup:
+    properties:
+      id:
+        type: string
+      results:
+        items:
+          $ref: '#/definitions/domain.ControlCheck'
+        type: array
+      text:
+        type: string
+    type: object
+  domain.FalcoEvent:
+    properties:
+      output:
+        type: string
+      output_fields:
+        additionalProperties:
+          type: string
+        type: object
+      priority:
+        type: string
+      rule:
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+      time:
+        type: string
+    type: object
+  domain.HardeningStatus:
+    properties:
+      compliance_score:
+        type: number
+      enabled:
+        type: boolean
+      missing_settings:
+        items:
+          type: string
+        type: array
+    type: object
+  domain.KubeBenchReport:
+    properties:
+      controls:
+        items:
+          $ref: '#/definitions/domain.ControlGroup'
+        type: array
+    type: object
+  domain.KyvernoReport:
+    properties:
+      namespace:
+        type: string
+      results:
+        items:
+          $ref: '#/definitions/domain.PolicyResult'
+        type: array
+    type: object
+  domain.NamespaceVulns:
+    properties:
+      critical_count:
+        type: integer
+      high_count:
+        type: integer
+      namespace:
+        type: string
+    type: object
+  domain.NetworkFlow:
+    properties:
+      count:
+        type: integer
+      destination_namespace:
+        type: string
+      destination_pod:
+        type: string
+      port:
+        type: integer
+      protocol:
+        type: string
+      source_namespace:
+        type: string
+      source_pod:
+        type: string
+      verdict:
+        type: string
+    type: object
+  domain.NetworkSecuritySummary:
+    properties:
+      allowed_connections_24h:
+        type: integer
+      blocked_connections_24h:
+        type: integer
+      namespaces_without_policies:
+        items:
+          type: string
+        type: array
+      top_blocked_flows:
+        items:
+          $ref: '#/definitions/domain.NetworkFlow'
+        type: array
+    type: object
+  domain.PolicyFailure:
+    properties:
+      failure_count:
+        type: integer
+      namespace:
+        type: string
+      policy_name:
+        type: string
+      severity:
+        type: string
+    type: object
+  domain.PolicyResult:
+    properties:
+      message:
+        type: string
+      policy:
+        type: string
+      result:
+        type: string
+      rule:
+        type: string
+      severity:
+        type: string
+    type: object
+  domain.PrivilegedRole:
+    properties:
+      name:
+        type: string
+      namespace:
+        type: string
+      permissions:
+        items:
+          type: string
+        type: array
+      risk_level:
+        type: string
+    type: object
+  domain.ProvenanceInfo:
+    properties:
+      images_with_provenance:
+        type: integer
+      images_without_provenance:
+        items:
+          type: string
+        type: array
+      total_images:
+        type: integer
+    type: object
+  domain.RBACRiskSummary:
+    properties:
+      privileged_role_count:
+        type: integer
+      risky_bindings:
+        items:
+          $ref: '#/definitions/domain.RiskyBinding'
+        type: array
+      stale_service_accounts:
+        type: integer
+      top_privileged_roles:
+        items:
+          $ref: '#/definitions/domain.PrivilegedRole'
+        type: array
+    type: object
+  domain.RiskyBinding:
+    properties:
+      name:
+        type: string
+      namespace:
+        type: string
+      risk_reasons:
+        items:
+          type: string
+        type: array
+      risk_score:
+        type: number
+      role_name:
+        type: string
+      subjects:
+        items:
+          type: string
+        type: array
+    type: object
+  domain.RuntimeAlert:
+    properties:
+      namespace:
+        type: string
+      output:
+        type: string
+      pod_name:
+        type: string
+      priority:
+        type: string
+      rule:
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+      timestamp:
+        type: string
+    type: object
+  domain.RuntimeThreatsSummary:
+    properties:
+      alerts_24h:
+        type: integer
+      mitre_tactics:
+        additionalProperties:
+          type: integer
+        type: object
+      recent_alerts:
+        items:
+          $ref: '#/definitions/domain.RuntimeAlert'
+        type: array
+    type: object
+  domain.ScoreTrendPoint:
+    properties:
+      score:
+        type: number
+      timestamp:
+        type: string
+    type: object
+  domain.SecretInfo:
+    properties:
+      age_days:
+        type: integer
+      created_at:
+        type: string
+      is_managed:
+        type: boolean
+      is_used:
+        type: boolean
+      last_rotated:
+        type: string
+      name:
+        type: string
+      namespace:
+        type: string
+    type: object
+  domain.SecretsHygieneSummary:
+    properties:
+      average_rotation_age_days:
+        type: number
+      secrets_expiring_soon:
+        type: integer
+      stale_secrets:
+        type: integer
+      top_stale_secrets:
+        items:
+          $ref: '#/definitions/domain.SecretInfo'
+        type: array
+      unmanaged_secrets:
+        type: integer
+    type: object
+  domain.SecurityPostureReport:
+    properties:
+      cluster_id:
+        type: string
+      compliance:
+        $ref: '#/definitions/domain.ComplianceSummary'
+      configuration_drift:
+        $ref: '#/definitions/domain.ConfigDriftSummary'
+      id:
+        type: string
+      network_security:
+        $ref: '#/definitions/domain.NetworkSecuritySummary'
+      overall_score:
+        type: number
+      rbac_risks:
+        $ref: '#/definitions/domain.RBACRiskSummary'
+      runtime_threats:
+        $ref: '#/definitions/domain.RuntimeThreatsSummary'
+      secrets_hygiene:
+        $ref: '#/definitions/domain.SecretsHygieneSummary'
+      supply_chain:
+        $ref: '#/definitions/domain.SupplyChainSummary'
+      timestamp:
+        type: string
+      vulnerabilities:
+        $ref: '#/definitions/domain.VulnerabilitySummary'
+      workload_risk_heatmap:
+        items:
+          $ref: '#/definitions/domain.WorkloadRisk'
+        type: array
+    type: object
+  domain.SupplyChainSummary:
+    properties:
+      images_without_sbom:
+        items:
+          type: string
+        type: array
+      provenance_status:
+        $ref: '#/definitions/domain.ProvenanceInfo'
+      sbom_coverage_percent:
+        type: number
+      signed_images_percent:
+        type: number
+      unsigned_images:
+        items:
+          type: string
+        type: array
+    type: object
+  domain.TrivyReport:
+    properties:
+      artifact_name:
+        type: string
+      vulnerabilities:
+        items:
+          $ref: '#/definitions/domain.TrivyVulnerability'
+        type: array
+    type: object
+  domain.TrivyVulnerability:
+    properties:
+      fixed_version:
+        type: string
+      installed_version:
+        type: string
+      pkg_name:
+        type: string
+      severity:
+        type: string
+      vulnerability_id:
+        type: string
+    type: object
+  domain.VulnerabilitySummary:
+    properties:
+      critical_count:
+        type: integer
+      high_count:
+        type: integer
+      low_count:
+        type: integer
+      medium_count:
+        type: integer
+      top_affected_images:
+        items:
+          $ref: '#/definitions/domain.AffectedImage'
+        type: array
+      top_affected_namespaces:
+        items:
+          $ref: '#/definitions/domain.NamespaceVulns'
+        type: array
+    type: object
+  domain.WorkloadRisk:
+    properties:
+      exposure_score:
+        type: number
+      namespace:
+        type: string
+      overall_risk_score:
+        type: number
+      risk_level:
+        type: string
+      vulnerability_score:
+        type: number
+      workload_name:
+        type: string
+      workload_type:
+        type: string
+    type: object
+  handler.AcceptedResponse:
+    properties:
+      status:
+        type: string
+    type: object
+  handler.TrendResponse:
+    properties:
+      clusterId:
+        type: string
+      endTime:
+        type: string
+      points:
+        items:
+          $ref: '#/definitions/domain.ScoreTrendPoint'
+        type: array
+      startTime:
+        type: string
+      window:
+        type: string
+    type: object
+info:
+  contact: {}
+  description: API for ingesting security signals and serving posture insights.
+  title: Security Collector API
+  version: "1.0"
+paths:
+  /api/v1/ingest/{reportType}:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Report type
+        in: path
+        name: reportType
+        required: true
+        type: string
+      - description: Cluster ID
+        in: header
+        name: X-Cluster-ID
+        required: true
+        type: string
+      - description: Report payload
+        in: body
+        name: body
+        required: true
+        schema:
+          additionalProperties: true
+          type: object
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/handler.AcceptedResponse'
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Ingest generic security report
+      tags:
+      - ingest
+  /api/v1/ingest/falco:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Cluster ID
+        in: header
+        name: X-Cluster-ID
+        required: true
+        type: string
+      - description: Falco event
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/domain.FalcoEvent'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/handler.AcceptedResponse'
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Ingest Falco runtime event
+      tags:
+      - ingest
+  /api/v1/ingest/kubebench:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Cluster ID
+        in: header
+        name: X-Cluster-ID
+        required: true
+        type: string
+      - description: KubeBench report
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/domain.KubeBenchReport'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/handler.AcceptedResponse'
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Ingest KubeBench report
+      tags:
+      - ingest
+  /api/v1/ingest/kyverno:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Cluster ID
+        in: header
+        name: X-Cluster-ID
+        required: true
+        type: string
+      - description: Kyverno report
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/domain.KyvernoReport'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/handler.AcceptedResponse'
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Ingest Kyverno policy report
+      tags:
+      - ingest
+  /api/v1/ingest/trivy:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Cluster ID
+        in: header
+        name: X-Cluster-ID
+        required: true
+        type: string
+      - description: Trivy report
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/domain.TrivyReport'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/handler.AcceptedResponse'
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Ingest Trivy vulnerability report
+      tags:
+      - ingest
+  /api/v1/posture/latest:
+    get:
+      description: Returns the most recent posture report for a cluster
+      parameters:
+      - description: Cluster ID
+        in: query
+        name: clusterId
+        type: string
+      - description: Cluster ID
+        in: header
+        name: X-Cluster-ID
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.SecurityPostureReport'
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            type: string
+      summary: Get latest security posture report
+      tags:
+      - posture
+  /api/v1/posture/trend:
+    get:
+      description: Returns posture score trend points over a time window
+      parameters:
+      - description: Cluster ID
+        in: query
+        name: clusterId
+        type: string
+      - description: Cluster ID
+        in: header
+        name: X-Cluster-ID
+        type: string
+      - description: Window duration (e.g. 24h, 7d)
+        in: query
+        name: window
+        type: string
+      - description: Start time RFC3339
+        in: query
+        name: startTime
+        type: string
+      - description: End time RFC3339
+        in: query
+        name: endTime
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.TrendResponse'
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Get posture score trend
+      tags:
+      - posture
+  /health:
+    get:
+      description: Returns service health status
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Health check
+      tags:
+      - health
+swagger: "2.0"

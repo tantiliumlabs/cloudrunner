@@ -1,0 +1,160 @@
+app:
+  name: demo-api
+  namespace: default
+  type: api
+  labels:
+    app.kubernetes.io/part-of: demo
+  annotations:
+    owner: platform
+  podAnnotations:
+    sidecar.istio.io/inject: "false"
+  imagePullSecrets:
+    - regcred
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations:
+    - key: "dedicated"
+      operator: "Equal"
+      value: "api"
+      effect: "NoSchedule"
+  replicas: 2
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+  initContainers:
+    - name: migrate
+      image: ghcr.io/example/demo-migrate:1.0.0
+      args: ["/bin/migrate"]
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        app: demo-api
+  containers:
+    - name: api
+      image: ghcr.io/example/demo-api:1.0.0
+      imagePullPolicy: IfNotPresent
+      workingDir: /app
+      ports:
+        - name: http
+          containerPort: 8080
+      env:
+        - name: LOG_LEVEL
+          value: info
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: db
+              key: password
+      envFrom:
+        - configMapRef:
+            name: app-config
+      livenessProbe:
+        httpGet:
+          path: /healthz
+          port: 8080
+        initialDelaySeconds: 10
+        periodSeconds: 10
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+  service:
+    enabled: true
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 80
+        targetPort: 8080
+  ingress:
+    enabled: true
+    className: nginx
+    host: demo.local
+    paths:
+      - path: /
+        pathType: Prefix
+        servicePort: 80
+  configMaps:
+    - name: app-config
+      data:
+        FEATURE_X: "true"
+  secrets:
+    - name: db
+      type: Opaque
+      data:
+        password: changeme
+  rbac:
+    enabled: true
+    rules:
+      - apiGroups: [""]
+        resources: ["pods", "configmaps", "secrets"]
+        verbs: ["get", "list", "watch"]
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: "1"
+  networkPolicy:
+    enabled: true
+    policyTypes: ["Ingress", "Egress"]
+    ingress:
+      - from:
+          - namespaceSelector:
+              team: platform
+            namespaceSelectorMatchExpressions:
+              - key: tier
+                operator: In
+                values: ["backend"]
+        ports:
+          - protocol: TCP
+            port: 8080
+    egress:
+      - to:
+          - ipBlock:
+              cidr: 0.0.0.0/0
+        ports:
+          - protocol: TCP
+            port: 443
+  serviceMonitor:
+    enabled: true
+    labels:
+      release: prometheus
+    endpoints:
+      - path: /metrics
+        interval: 30s
+        targetPort: 8080
+        bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+        basicAuth:
+          username:
+            name: metrics-basic-auth
+            key: username
+          password:
+            name: metrics-basic-auth
+            key: password
+        tlsConfig:
+          caFile: /etc/prometheus/secrets/ca.crt
+          certFile: /etc/prometheus/secrets/tls.crt
+          keyFile: /etc/prometheus/secrets/tls.key
+  persistentVolumeClaims:
+    - name: uploads
+      accessModes: ["ReadWriteOnce"]
+      storageClassName: standard
+      resources:
+        storage: 5Gi
+
+resources:
+  include:
+    - configmaps
+    - secrets
+    - deployment
+    - service
+    - ingress
+    - rbac
+    - hpa
+    - pdb
+    - pvc
+    - networkpolicy
+    - servicemonitor

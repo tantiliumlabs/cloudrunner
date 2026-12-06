@@ -1,0 +1,167 @@
+# Default values for the cloudrunner chart.
+#
+# Install into the kubeopera-system namespace: the controllers read and write
+# their Secrets there.
+#
+#   helm install cloudrunner oci://ghcr.io/tantiliumlabs/cloudrunner/charts/cloudrunner \
+#     --namespace kubeopera-system --create-namespace
+
+global:
+  # Registry and repository prefix for the platform images. An image is
+  # <registry>/<name>:<tag>, for example
+  # ghcr.io/tantiliumlabs/cloudrunner/kubeopera-api:0.1.0.
+  imageRegistry: ghcr.io/tantiliumlabs/cloudrunner
+  # Tag for every platform image. Empty means the chart's appVersion.
+  imageTag: ""
+  # Pull policy for the platform images above.
+  imagePullPolicy: IfNotPresent
+  # Pull policy for the third-party images (bundled PostgreSQL and Redis,
+  # and curl for the admin Job).
+  thirdPartyImagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+  # Passed to every service as ENVIRONMENT. Anything other than
+  # development makes auth-service refuse its built-in default secrets.
+  environment: production
+  logLevel: info
+
+# Secrets the platform needs. Unless existingSecret is set, the chart
+# generates random values on first install and keeps them on upgrade.
+secrets:
+  # Name of a Secret you manage. It must hold the keys listed in
+  # templates/secrets.yaml: JWT_ACCESS_SECRET, JWT_REFRESH_SECRET,
+  # MASTER_KEY, INTERNAL_API_KEY, KUBEOPERA_JWT_SECRET, JWT_SIGNING_KEY
+  # and ADMIN_PASSWORD.
+  existingSecret: ""
+
+# The first platform administrator, created (or updated) by a hook Job after
+# every install and upgrade. Its password is ADMIN_PASSWORD in the secret.
+admin:
+  enabled: true
+  email: admin@example.com
+  username: admin
+  image: docker.io/curlimages/curl:8.11.1
+
+database:
+  # Run a single PostgreSQL instance inside the release. Good for trying
+  # CloudRunner out; use a managed or operator-run database in production.
+  bundled:
+    enabled: true
+    image: docker.io/library/postgres:17-alpine
+    persistence:
+      enabled: true
+      size: 8Gi
+      storageClass: ""
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 512Mi}
+  # Connection settings. With the bundled database these are filled in for
+  # you; set them to point at your own PostgreSQL.
+  host: ""
+  port: 5432
+  name: cloudrunner
+  user: cloudrunner
+  sslMode: disable
+  # Secret and key holding the password. Empty uses the chart's secret
+  # (key DB_PASSWORD), generated for the bundled database.
+  passwordSecret: ""
+  passwordKey: DB_PASSWORD
+
+redis:
+  bundled:
+    enabled: true
+    image: docker.io/library/redis:7-alpine
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}
+  # host:port of your own Redis when bundled.enabled is false.
+  host: ""
+  port: 6379
+
+authService:
+  enabled: true
+  image: auth-service
+  replicas: 1
+  port: 8081
+  # HS256 or EdDSA. With EdDSA, auth-service signs access tokens with an
+  # Ed25519 key and publishes the public key at /.well-known/jwks.json.
+  jwtSigningAlg: EdDSA
+  # Hosts the OAuth redirect may return to (comma-separated).
+  oauthRedirectAllowedHosts: localhost,127.0.0.1
+  extraEnv: []
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+
+kubeoperaApi:
+  enabled: true
+  image: kubeopera-api
+  replicas: 1
+  port: 8080
+  # Zone for default app addresses (<app>.<suffix>).
+  appsDomainSuffix: ""
+  # Git repository app-controller pushes generated manifests to. Empty
+  # turns GitOps delivery off.
+  fluxGitUrl: ""
+  extraEnv: []
+  resources:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+
+# Kubernetes controllers. Each one can be turned off.
+controllers:
+  app:
+    enabled: true
+    image: app-controller
+    resources:
+      requests: {cpu: 10m, memory: 64Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+  tenant:
+    enabled: true
+    image: tenant-controller
+    resources:
+      requests: {cpu: 10m, memory: 64Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+  hostCluster:
+    enabled: true
+    image: host-cluster-controller
+    # Optional cluster-provisioner and gitops-scaffolder services.
+    clusterProvisionerUrl: ""
+    gitopsScaffolderUrl: ""
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {cpu: 200m, memory: 128Mi}
+  advisor:
+    enabled: true
+    image: advisor-controller
+    # Image the controller deploys for each AdvisorAgent. Empty means
+    # <global.imageRegistry>/app-advisor-srv:<tag>.
+    advisorImage: ""
+    resources:
+      requests: {cpu: 10m, memory: 24Mi}
+      limits: {cpu: 200m, memory: 128Mi}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # Hosts for the API and authentication. Both are needed when enabled.
+  apiHost: api.example.com
+  authHost: auth.example.com
+  tls: []
+  #  - secretName: cloudrunner-tls
+  #    hosts: [api.example.com, auth.example.com]
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
