@@ -23,7 +23,7 @@ var Registry = map[domain.AgentType]AgentConfig{
 		MaxIterations: 10,
 		Tools: []string{
 			"get_security_posture", "get_cluster_list", "get_anomaly_events",
-			"get_incidents", "get_agent_telemetry",
+			"get_incidents",
 		},
 	},
 	domain.AgentTypeCost: {
@@ -41,7 +41,7 @@ var Registry = map[domain.AgentType]AgentConfig{
 		MaxIterations: 15,
 		Tools: []string{
 			"get_incidents", "get_anomaly_events", "get_cluster_health", "get_pod_metrics",
-			"get_node_metrics", "get_action_log", "get_recommendations", "get_agent_telemetry",
+			"get_node_metrics",
 			"execute_runbook", "get_runbook_execution", "generate_post_incident_report",
 			"drain_node_action", "rollback_deployment",
 		},
@@ -53,7 +53,6 @@ var Registry = map[domain.AgentType]AgentConfig{
 		Tools: []string{
 			"get_app_profile", "get_app_advice", "get_app_live_metrics",
 			"get_cluster_health", "get_pod_metrics", "get_anomaly_events",
-			"get_recommendations",
 		},
 	},
 	domain.AgentTypeLoadTestAnalyst: {

@@ -34,7 +34,7 @@ func (f *fakeRepo) ListEvents(ctx context.Context, clusterID, namespace, severit
 	return nil, nil
 }
 func (f *fakeRepo) GetEvent(ctx context.Context, id string) (*domain.AnomalyEvent, error) {
-	return nil, nil
+	return &domain.AnomalyEvent{ID: id, Metric: "crash_loop_count", Severity: domain.SeverityCritical}, nil
 }
 func (f *fakeRepo) AcknowledgeEvent(ctx context.Context, id string) error { return nil }
 func (f *fakeRepo) GetStats(ctx context.Context, clusterID string) (*domain.AnomalyStats, error) {
@@ -76,9 +76,11 @@ func (f *fakeRepo) UpdateRemediation(ctx context.Context, log *domain.Remediatio
 	return nil
 }
 
-type fakeHealer struct{ err error }
+type fakeRuns struct{ err error }
 
-func (h *fakeHealer) Execute(ctx context.Context, action ports.HealingAction) error { return h.err }
+func (r *fakeRuns) Investigate(ctx context.Context, ev *domain.AnomalyEvent, suggested domain.ActionType) (ports.Handoff, error) {
+	return ports.Handoff{Status: "started", RunID: "run-1"}, r.err
+}
 
 func signToken(t *testing.T, secret string) string {
 	t.Helper()
@@ -93,9 +95,9 @@ func signToken(t *testing.T, secret string) string {
 	return s
 }
 
-func newTestHandler(repo *fakeRepo, healer ports.Healer) http.Handler {
+func newTestHandler(repo *fakeRepo, runs ports.AgentRuns) http.Handler {
 	anomalySvc := services.NewAnomalyService(repo)
-	healingSvc := services.NewHealingService(repo, healer, nil)
+	healingSvc := services.NewHealingService(repo, runs, nil)
 	jwtCfg := authmiddleware.NewJWTConfig("test-secret")
 	return handler.New(anomalySvc, healingSvc, jwtCfg).Router()
 }
@@ -110,7 +112,7 @@ func doRetry(t *testing.T, h http.Handler, id string) *httptest.ResponseRecorder
 }
 
 func TestRetryRemediation_NoToken_Returns401(t *testing.T) {
-	h := newTestHandler(newFakeRepo(), &fakeHealer{})
+	h := newTestHandler(newFakeRepo(), &fakeRuns{})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/remediations/x/retry", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -120,7 +122,7 @@ func TestRetryRemediation_NoToken_Returns401(t *testing.T) {
 }
 
 func TestRetryRemediation_UnknownID_Returns404(t *testing.T) {
-	h := newTestHandler(newFakeRepo(), &fakeHealer{})
+	h := newTestHandler(newFakeRepo(), &fakeRuns{})
 	rec := doRetry(t, h, "does-not-exist")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d: %s", rec.Code, rec.Body.String())
@@ -130,7 +132,7 @@ func TestRetryRemediation_UnknownID_Returns404(t *testing.T) {
 func TestRetryRemediation_NotFailedStatus_Returns409(t *testing.T) {
 	repo := newFakeRepo()
 	repo.remediations["r1"] = &domain.RemediationLog{ID: "r1", Status: domain.RemediationSuccess}
-	h := newTestHandler(repo, &fakeHealer{})
+	h := newTestHandler(repo, &fakeRuns{})
 
 	rec := doRetry(t, h, "r1")
 	if rec.Code != http.StatusConflict {
@@ -138,7 +140,7 @@ func TestRetryRemediation_NotFailedStatus_Returns409(t *testing.T) {
 	}
 }
 
-func TestRetryRemediation_NoHealer_Returns503(t *testing.T) {
+func TestRetryRemediation_NoAgentRuntime_Returns503(t *testing.T) {
 	repo := newFakeRepo()
 	repo.remediations["r2"] = &domain.RemediationLog{ID: "r2", Status: domain.RemediationFailed}
 	h := newTestHandler(repo, nil)
@@ -153,13 +155,14 @@ func TestRetryRemediation_Failed_Returns202WithNewLog(t *testing.T) {
 	repo := newFakeRepo()
 	repo.remediations["r3"] = &domain.RemediationLog{
 		ID:         "r3",
+		AnomalyID:  "a3",
 		ActionType: domain.ActionRestartPod,
 		TargetKind: "Pod",
 		TargetName: "web-1",
 		Namespace:  "default",
 		Status:     domain.RemediationFailed,
 	}
-	h := newTestHandler(repo, &fakeHealer{})
+	h := newTestHandler(repo, &fakeRuns{})
 
 	rec := doRetry(t, h, "r3")
 	if rec.Code != http.StatusAccepted {
@@ -173,7 +176,7 @@ func TestRetryRemediation_Failed_Returns202WithNewLog(t *testing.T) {
 	if body.ID == "r3" {
 		t.Fatal("expected a new remediation ID in the response, got the original's")
 	}
-	if body.Status != domain.RemediationExecuting {
-		t.Fatalf("expected status executing in the immediate response, got %s", body.Status)
+	if body.Status != domain.RemediationHandedOff || body.RunID != "run-1" {
+		t.Fatalf("expected a handed-off retry with its run, got %s %q", body.Status, body.RunID)
 	}
 }

@@ -40,25 +40,3 @@ func NewResourceOptimizerRecommendationsTool(urls *ServiceURLs) (llm.Tool, error
 		},
 	)
 }
-
-type PendingApprovalsParams struct {
-	ClusterID string `json:"cluster_id,omitempty" jsonschema:"description=Filter by cluster ID"`
-}
-
-func NewPendingApprovalsTool(urls *ServiceURLs) (llm.Tool, error) {
-	return llm.NewTool[PendingApprovalsParams](
-		"get_pending_approvals",
-		"List remediation actions waiting for a person to approve them: action type, target, namespace, reason, confidence and when it was proposed. You cannot approve or reject actions; tell the user to do that on the Actions page (/monitoring/actions)",
-		func(ctx context.Context, p PendingApprovalsParams) (string, error) {
-			token, err := urls.tokenFor(ctx)
-			if err != nil {
-				return "", err
-			}
-			data, err := fetchJSONWithBearer(urls.ActionAgent+"/api/v1/actions/pending"+buildQuery(map[string]string{"cluster_id": p.ClusterID}), token)
-			if err != nil {
-				return "", err
-			}
-			return string(data), nil
-		},
-	)
-}

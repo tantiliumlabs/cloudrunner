@@ -48,7 +48,8 @@ sync_package "pkg/authmiddleware/auth.go" \
   "agents/analysis-agent-srv/internal/adapters/http/middleware/auth.go" \
   "agents/observability-agent-srv/internal/adapters/http/middleware/auth.go" \
   "services/rca-engine/internal/adapters/http/middleware/auth.go" \
-  "agents/recommendation-agent-srv/internal/adapters/http/middleware/auth.go"
+  "agents/recommendation-agent-srv/internal/adapters/http/middleware/auth.go" \
+  "services/tracing-gateway/internal/adapters/http/middleware/auth.go"
 
 # pkg/authmiddleware/jwks.go (JWKS verification of EdDSA access tokens), next to auth.go
 sync_package "pkg/authmiddleware/jwks.go" \
@@ -61,7 +62,8 @@ sync_package "pkg/authmiddleware/jwks.go" \
   "agents/analysis-agent-srv/internal/adapters/http/middleware/jwks.go" \
   "agents/observability-agent-srv/internal/adapters/http/middleware/jwks.go" \
   "services/rca-engine/internal/adapters/http/middleware/jwks.go" \
-  "agents/recommendation-agent-srv/internal/adapters/http/middleware/jwks.go"
+  "agents/recommendation-agent-srv/internal/adapters/http/middleware/jwks.go" \
+  "services/tracing-gateway/internal/adapters/http/middleware/jwks.go"
 
 # pkg/httpmetrics/metrics.go (KUB-39)
 sync_package "pkg/httpmetrics/metrics.go" \

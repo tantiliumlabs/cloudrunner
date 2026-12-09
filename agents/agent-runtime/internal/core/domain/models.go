@@ -90,18 +90,3 @@ type SSEEvent struct {
 	RunID   string `json:"run_id"`
 	Payload any    `json:"payload"`
 }
-
-type InsightMessage struct {
-	ClusterID string    `json:"cluster_id"`
-	RiskScore float64   `json:"risk_score"`
-	Summary   string    `json:"summary"`
-	Anomalies []Anomaly `json:"anomalies"`
-}
-
-type Anomaly struct {
-	Metric   string  `json:"metric"`
-	Value    float64 `json:"value"`
-	Baseline float64 `json:"baseline"`
-	ZScore   float64 `json:"z_score"`
-	Severity string  `json:"severity"`
-}

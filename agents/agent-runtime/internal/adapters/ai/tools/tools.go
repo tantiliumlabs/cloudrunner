@@ -276,142 +276,6 @@ func NewIncidentsTool(urls *ServiceURLs) (llm.Tool, error) {
 	)
 }
 
-type AgentTelemetryParams struct {
-	ClusterID string `json:"cluster_id,omitempty" jsonschema:"description=Filter by cluster ID"`
-	Limit     int    `json:"limit,omitempty"      jsonschema:"description=Max results,default=10"`
-}
-
-func NewAgentTelemetryTool(urls *ServiceURLs) (llm.Tool, error) {
-	return llm.NewTool[AgentTelemetryParams](
-		"get_agent_telemetry",
-		"Get recent telemetry snapshots collected by the observability agent",
-		func(ctx context.Context, p AgentTelemetryParams) (string, error) {
-			limitStr := ""
-			if p.Limit > 0 {
-				limitStr = strconv.Itoa(p.Limit)
-			}
-			q := buildQuery(map[string]string{"cluster_id": p.ClusterID, "limit": limitStr})
-			token, err := urls.tokenFor(ctx)
-			if err != nil {
-				return "", err
-			}
-			data, err := fetchJSONWithBearer(urls.ObservabilityAgent+"/api/v1/telemetry"+q, token)
-			if err != nil {
-				return "", err
-			}
-			return string(data), nil
-		},
-	)
-}
-
-type AnalysisResultsParams struct {
-	ClusterID string `json:"cluster_id,omitempty" jsonschema:"description=Filter by cluster ID"`
-	Limit     int    `json:"limit,omitempty"      jsonschema:"description=Max results,default=10"`
-}
-
-func NewAnalysisResultsTool(urls *ServiceURLs) (llm.Tool, error) {
-	return llm.NewTool[AnalysisResultsParams](
-		"get_analysis_results",
-		"Get statistical analysis results including anomaly decisions and risk scores",
-		func(ctx context.Context, p AnalysisResultsParams) (string, error) {
-			limitStr := ""
-			if p.Limit > 0 {
-				limitStr = strconv.Itoa(p.Limit)
-			}
-			q := buildQuery(map[string]string{"cluster_id": p.ClusterID, "limit": limitStr})
-			token, err := urls.tokenFor(ctx)
-			if err != nil {
-				return "", err
-			}
-			data, err := fetchJSONWithBearer(urls.AnalysisAgent+"/api/v1/results"+q, token)
-			if err != nil {
-				return "", err
-			}
-			return string(data), nil
-		},
-	)
-}
-
-type ActionLogParams struct {
-	ClusterID string `json:"cluster_id,omitempty" jsonschema:"description=Filter by cluster ID"`
-	Limit     int    `json:"limit,omitempty"      jsonschema:"description=Max results,default=20"`
-}
-
-func NewActionLogTool(urls *ServiceURLs) (llm.Tool, error) {
-	return llm.NewTool[ActionLogParams](
-		"get_action_log",
-		"Get log of automated Kubernetes actions (restarts, cordons, scale-outs) with outcomes",
-		func(ctx context.Context, p ActionLogParams) (string, error) {
-			limitStr := ""
-			if p.Limit > 0 {
-				limitStr = strconv.Itoa(p.Limit)
-			}
-			q := buildQuery(map[string]string{"cluster_id": p.ClusterID, "limit": limitStr})
-			token, err := urls.tokenFor(ctx)
-			if err != nil {
-				return "", err
-			}
-			data, err := fetchJSONWithBearer(urls.ActionAgent+"/api/v1/actions"+q, token)
-			if err != nil {
-				return "", err
-			}
-			return string(data), nil
-		},
-	)
-}
-
-type FeedbackOutcomesParams struct {
-	ClusterID string `json:"cluster_id,omitempty" jsonschema:"description=Filter by cluster ID"`
-	Limit     int    `json:"limit,omitempty"      jsonschema:"description=Max results,default=20"`
-}
-
-func NewFeedbackOutcomesTool(urls *ServiceURLs) (llm.Tool, error) {
-	return llm.NewTool[FeedbackOutcomesParams](
-		"get_feedback_outcomes",
-		"Get action feedback signals showing whether automated actions improved cluster state",
-		func(ctx context.Context, p FeedbackOutcomesParams) (string, error) {
-			limitStr := ""
-			if p.Limit > 0 {
-				limitStr = strconv.Itoa(p.Limit)
-			}
-			q := buildQuery(map[string]string{"cluster_id": p.ClusterID, "limit": limitStr})
-			data, err := fetchJSON(urls.FeedbackAgent + "/api/v1/feedback" + q)
-			if err != nil {
-				return "", err
-			}
-			return string(data), nil
-		},
-	)
-}
-
-type RecommendationsParams struct {
-	ClusterID string `json:"cluster_id,omitempty" jsonschema:"description=Filter by cluster ID"`
-	Limit     int    `json:"limit,omitempty"      jsonschema:"description=Max results,default=10"`
-}
-
-func NewRecommendationsTool(urls *ServiceURLs) (llm.Tool, error) {
-	return llm.NewTool[RecommendationsParams](
-		"get_recommendations",
-		"Get AI-generated recommendations for cluster optimization, security, and reliability",
-		func(ctx context.Context, p RecommendationsParams) (string, error) {
-			limitStr := ""
-			if p.Limit > 0 {
-				limitStr = strconv.Itoa(p.Limit)
-			}
-			q := buildQuery(map[string]string{"cluster_id": p.ClusterID, "limit": limitStr})
-			token, err := urls.tokenFor(ctx)
-			if err != nil {
-				return "", err
-			}
-			data, err := fetchJSONWithBearer(urls.RecommendationAgent+"/api/v1/recommendations"+q, token)
-			if err != nil {
-				return "", err
-			}
-			return string(data), nil
-		},
-	)
-}
-
 // ─── nodes-manager tools ──────────────────────────────────────────────────────
 
 func NewNodePoolsTool(urls *ServiceURLs) llm.Tool {
@@ -650,14 +514,17 @@ type DrainNodeParams struct {
 func NewDrainNodeTool(urls *ServiceURLs) (llm.Tool, error) {
 	return llm.NewTool[DrainNodeParams](
 		"drain_node_action",
-		"Gracefully drain a Kubernetes node: cordon then evict all non-DaemonSet pods",
+		"Gracefully drain a node of the host cluster: cordon it, then evict its pods (DaemonSet pods stay). nodes-manager refuses a drain that would break a PodDisruptionBudget or leave pods nowhere to go",
 		func(ctx context.Context, p DrainNodeParams) (string, error) {
-			body := []byte(fmt.Sprintf(`{"node_name":%q}`, p.NodeName))
 			token, err := urls.tokenFor(ctx)
 			if err != nil {
 				return "", err
 			}
-			data, err := postJSONWithBearer(urls.ActionAgent+"/api/v1/actions/drain", token, body)
+			body, _ := json.Marshal(map[string]string{
+				"confirm_name": p.NodeName,
+				"reason":       "Approved in agent-runtime (drain_node_action)",
+			})
+			data, err := postJSONWithBearer(urls.drainURL(p.NodeName, ""), token, body)
 			if err != nil {
 				return "", err
 			}
@@ -676,16 +543,7 @@ func NewRollbackDeploymentTool(urls *ServiceURLs) (llm.Tool, error) {
 		"rollback_deployment",
 		"Restart a Kubernetes deployment's rollout: its pods are replaced one by one with the same spec and images. Use it to recover pods stuck in a bad state; it does NOT revert to an older image or revision",
 		func(ctx context.Context, p RollbackDeploymentParams) (string, error) {
-			body := []byte(fmt.Sprintf(`{"namespace":%q,"deployment_name":%q}`, p.Namespace, p.DeploymentName))
-			token, err := urls.tokenFor(ctx)
-			if err != nil {
-				return "", err
-			}
-			data, err := postJSONWithBearer(urls.ActionAgent+"/api/v1/actions/rollback", token, body)
-			if err != nil {
-				return "", err
-			}
-			return string(data), nil
+			return urls.restartDeployment(p, false)
 		},
 	)
 }
@@ -818,11 +676,6 @@ func BuildAllTools(urls *ServiceURLs) ([]llm.Tool, error) {
 		NewAnomalyEventsTool,
 		NewScalingForecastsTool,
 		NewIncidentsTool,
-		NewAgentTelemetryTool,
-		NewAnalysisResultsTool,
-		NewActionLogTool,
-		NewFeedbackOutcomesTool,
-		NewRecommendationsTool,
 		NewNodeClaimsTool,
 		NewSchedulingDecisionsTool,
 		NewSpotMarketTool,
@@ -837,7 +690,6 @@ func BuildAllTools(urls *ServiceURLs) ([]llm.Tool, error) {
 		NewGetAppAdviceTool,
 		NewGetAppLiveMetricsTool,
 		NewResourceOptimizerRecommendationsTool,
-		NewPendingApprovalsTool,
 	}
 
 	result := []llm.Tool{

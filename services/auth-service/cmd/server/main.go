@@ -37,6 +37,7 @@ import (
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/application/auth"
 	cloudcredentialapp "github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/application/cloudcredential"
 	registryapp "github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/application/registry"
+	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/application/telemetrykey"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/domain/app"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/domain/user"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/ports"
@@ -285,7 +286,8 @@ func main() {
 		authMiddleware,
 		mtlsMiddleware,
 	)
-	routes := router.WithJWKS(jwt.JWKSHandler(signingKeys)).Setup()
+	telemetryKeyHandler := handlers.NewTelemetryKeyHandler(telemetrykey.NewService(repos.TelemetryKey), repos.User)
+	routes := router.WithJWKS(jwt.JWKSHandler(signingKeys)).WithTelemetryKeys(telemetryKeyHandler).Setup()
 
 	// Setup server
 	srv := &http.Server{

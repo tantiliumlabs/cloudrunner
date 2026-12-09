@@ -57,7 +57,7 @@ func NewRunService(repo ports.RunRepository, runner ports.AgentRunner, mgr runBr
 func (s *RunService) SetQueue(q ports.RunQueue) { s.queue = q }
 
 // CreateRun starts a new agent run. tenantID/targetNamespace are empty for
-// a super_admin-triggered or system-triggered (ProcessInsight) run --
+// a super_admin-triggered or system-triggered (AnomalyTrigger) run --
 // clusterID is then whatever the caller supplied, unrestricted, same as
 // before. For a customer-triggered run, the handler has already validated
 // targetNamespace against the caller's own Ready vClusters and derived
@@ -131,25 +131,6 @@ func (s *RunService) Subscribe(runID string) <-chan domain.SSEEvent {
 
 func (s *RunService) Unsubscribe(runID string, ch <-chan domain.SSEEvent) {
 	s.runManager.Unsubscribe(runID, ch)
-}
-
-// ProcessInsight starts an automatic SRE run for a high-risk insight. While
-// one is pending or running for the cluster, further insights are dropped.
-func (s *RunService) ProcessInsight(insight *domain.InsightMessage) {
-	if insight.RiskScore <= 70.0 {
-		return
-	}
-	prompt := fmt.Sprintf(
-		"Cluster %s has elevated risk score %.0f/100. Key anomalies: %d detected. Summary: %s. Investigate and recommend remediation.",
-		insight.ClusterID, insight.RiskScore, len(insight.Anomalies), insight.Summary,
-	)
-	_, err := s.CreateRun(context.Background(), domain.AgentTypeSRE, insight.ClusterID, "", "", prompt, "auto")
-	switch {
-	case errors.Is(err, domain.ErrRunAlreadyActive):
-		slog.Info("auto-trigger skipped: a run for this cluster is in progress", "cluster", insight.ClusterID)
-	case err != nil:
-		slog.Error("auto-trigger run failed", "cluster", insight.ClusterID, "err", err)
-	}
 }
 
 // ExecuteRun executes one attempt of a stored run. It is safe to call again

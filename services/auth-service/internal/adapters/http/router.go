@@ -52,7 +52,9 @@ func forwardedProtoFromForwardedHeader(forwardedHeader string) string {
 
 type Router struct {
 	// jwks serves auth-service's public signing keys (WithJWKS).
-	jwks              http.Handler
+	jwks http.Handler
+	// telemetryKeys serves tenant telemetry ingest keys (WithTelemetryKeys); nil leaves the routes off.
+	telemetryKeys     *handlers.TelemetryKeyHandler
 	authHandler       *handlers.AuthHandler
 	apiKeyHandler     *handlers.APIKeyHandler
 	appHandler        *handlers.AppHandler
@@ -127,6 +129,14 @@ func NewRouter(
 // to verify EdDSA access tokens.
 func (rt *Router) WithJWKS(h http.Handler) *Router {
 	rt.jwks = h
+	return rt
+}
+
+// WithTelemetryKeys serves tenant telemetry ingest keys under
+// /api/v1/telemetry/ingest-keys and their check for tracing-gateway under
+// /internal/telemetry/ingest-keys.
+func (rt *Router) WithTelemetryKeys(h *handlers.TelemetryKeyHandler) *Router {
+	rt.telemetryKeys = h
 	return rt
 }
 
@@ -278,6 +288,14 @@ func (rt *Router) Setup() chi.Router {
 		})
 	}
 
+	// Telemetry ingest key check for tracing-gateway. Trusted-caller-only.
+	if rt.telemetryKeys != nil {
+		appRouter.Route("/internal/telemetry/ingest-keys", func(r chi.Router) {
+			r.Use(mw.InternalAPIKeyAuth)
+			r.Post("/introspect", rt.telemetryKeys.Introspect)
+		})
+	}
+
 	// Super-admin bootstrap -- the umbrella Helm chart's post-install hook
 	// Job (Phase 16, Tier 4). Trusted-caller-only, same as every other
 	// /internal/* route above.
@@ -419,6 +437,16 @@ func (rt *Router) Setup() chi.Router {
 					r.Use(rt.authMW.RequireRole("Super Admin"))
 					r.Get("/host", rt.aiCredentialHandler.GetHostAICredential)
 					r.Put("/host", rt.aiCredentialHandler.SetHostAICredential)
+				})
+			}
+
+			// Telemetry ingest keys: list for any tenant member, create and
+			// revoke for its Tenant Admin (checked in the handler).
+			if rt.telemetryKeys != nil {
+				r.Route("/telemetry/ingest-keys", func(r chi.Router) {
+					r.Get("/", rt.telemetryKeys.List)
+					r.Post("/", rt.telemetryKeys.Create)
+					r.Delete("/{id}", rt.telemetryKeys.Revoke)
 				})
 			}
 

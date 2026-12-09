@@ -9,7 +9,15 @@ import (
 // NewRouterFromEnv builds the gateway from the process environment (see
 // ConfigFromEnv), with no legacy settings.
 func NewRouterFromEnv() (*Router, error) {
-	return NewRouterFromConfig(ConfigFromEnv(os.Getenv, nil))
+	r, err := NewRouterFromConfig(ConfigFromEnv(os.Getenv, nil))
+	if err != nil {
+		return nil, err
+	}
+	// With AI_USAGE_* set, calls are metered and budget-checked in
+	// agent-runtime (see RemoteUsage). agent-runtime itself leaves them
+	// unset and sets its own local Meter and Budget.
+	RemoteUsageFromEnv(os.Getenv).Attach(r)
+	return r, nil
 }
 
 // ErrRefused means the model declined to answer.
