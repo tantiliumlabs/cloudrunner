@@ -10,6 +10,12 @@ updates:
     groups:
       actions:
         patterns: ['*']
+    ignore:
+      # golangci-lint-action v7+ installs golangci-lint v2, whose stricter
+      # defaults (errcheck on Close, Fprintf) fail every module. Move to it
+      # with a v2 config on purpose, not through Dependabot.
+      - dependency-name: golangci/golangci-lint-action
+        update-types: [version-update:semver-major]
   - package-ecosystem: gomod
     directories:
       - /agents/action-agent-srv
@@ -65,3 +71,11 @@ updates:
         applies-to: version-updates
         patterns: ['*']
         update-types: [minor, patch]
+    ignore:
+      # bun v1.3 makes Limit/Offset int64 and breaks most services: an
+      # upgrade of its own, not a grouped bump.
+      - dependency-name: github.com/uptrace/bun*
+        versions: ['>=1.3.0']
+      # aws-iam-authenticator 0.7.21+ needs Go 1.27.
+      - dependency-name: sigs.k8s.io/aws-iam-authenticator
+        versions: ['>=0.7.21']
