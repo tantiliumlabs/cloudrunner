@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/agents"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/tools"
@@ -153,6 +154,10 @@ func (r *StreamingRunner) Execute(ctx context.Context, run *domain.AgentRun, sse
 	if res.Stop == llm.StopRefusal {
 		return llm.ErrRefused
 	}
+	// The final answer is the run's summary: the runs list, Analysis and
+	// Recommendations read it after the live stream is gone. It also
+	// replaces an earlier attempt's "retrying" note.
+	run.Summary = strings.TrimSpace(res.Text())
 	return nil
 }
 

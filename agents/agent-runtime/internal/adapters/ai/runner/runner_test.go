@@ -184,6 +184,9 @@ func TestExecuteTenantRunOnScriptedModel(t *testing.T) {
 	if run.TokensUsed != 1000+50+1200+20+900 {
 		t.Fatalf("tokens %d", run.TokensUsed)
 	}
+	if run.Summary != "All good." {
+		t.Fatalf("summary %q, want the final answer", run.Summary)
+	}
 	kinds := map[string]int{}
 	for _, e := range events {
 		kinds[e.Type]++

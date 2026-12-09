@@ -23,7 +23,8 @@ const (
 )
 
 // NewServer builds an MCP server over the read-only part of a catalogue.
-// Write tools are never served until the policy gate (AG-4) can approve them.
+// Write tools are not served: over MCP there is no run for the policy gate to
+// bind an approval to, so changes go through agent runs and Approvals.
 func NewServer(version string, catalogue []llm.Tool) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "tantilium-platform-tools", Version: version}, nil)
 	for _, t := range catalogue {

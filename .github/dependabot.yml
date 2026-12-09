@@ -10,12 +10,6 @@ updates:
     groups:
       actions:
         patterns: ['*']
-    ignore:
-      # golangci-lint-action v7+ installs golangci-lint v2, whose stricter
-      # defaults (errcheck on Close, Fprintf) fail every module. Move to it
-      # with a v2 config on purpose, not through Dependabot.
-      - dependency-name: golangci/golangci-lint-action
-        update-types: [version-update:semver-major]
   - package-ecosystem: gomod
     directories:
       - /agents/action-agent-srv

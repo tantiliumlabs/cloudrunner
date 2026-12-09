@@ -1,0 +1,30 @@
+# golangci-lint v2 settings for every Go module in this repository.
+# golangci-lint looks for this file in the directory it runs in and then in
+# each parent, so each service's CI lint step (working-directory: <service>)
+# picks it up. A service can add its own .golangci.yml to override it.
+#
+# It keeps what golangci-lint v1 checked by default, so the move to v2 changes
+# the linter, not the rules:
+#   - the standard linters (errcheck, govet, ineffassign, staticcheck, unused);
+#   - staticcheck limited to v1's staticcheck (SA) and gosimple (S) checks,
+#     without the stylecheck (ST) and quick-fix (QF) checks v2 adds;
+#   - v1's default exclusions, now named presets: unchecked Close, Flush,
+#     print and Setenv results (std-error-handling) and known false positives.
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  settings:
+    staticcheck:
+      checks:
+        - all
+        - -ST*
+        - -QF*
+  exclusions:
+    generated: lax
+    presets:
+      - std-error-handling
+      - common-false-positives
