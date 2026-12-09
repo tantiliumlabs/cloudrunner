@@ -128,3 +128,44 @@ func TestNodeErrorsMapToStatuses(t *testing.T) {
 	}
 
 }
+
+// agent-runtime's service token may preview and start drains (its
+// drain_node_action tool), and nothing else.
+func TestAgentRuntimeMayOnlyDrain(t *testing.T) {
+	srv := server(t)
+	send := func(method, path, userID string) int {
+		tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			"user_id": userID, "sub": userID, "email": userID + "@system.internal", "user_type": "service", "role": "service",
+			"exp": time.Now().Add(time.Hour).Unix(),
+		})
+		s, err := tok.SignedString([]byte(secret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("Authorization", "Bearer "+s)
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		return w.Code
+	}
+	if c := send(http.MethodGet, "/api/v1/clusters/host/nodes/w1/drain/preview", "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime"); c != http.StatusOK {
+		t.Errorf("drain preview: %d, want 200", c)
+	}
+	// No body: past the auth check, refused by the handler.
+	if c := send(http.MethodPost, "/api/v1/clusters/host/nodes/w1/drain", "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime"); c != http.StatusBadRequest {
+		t.Errorf("drain: %d, want 400", c)
+	}
+	for _, p := range [][2]string{
+		{http.MethodGet, "/api/v1/clusters"},
+		{http.MethodGet, "/api/v1/clusters/c1/nodes"},
+		{http.MethodPost, "/api/v1/clusters/c1/nodes/w1/cordon"},
+		{http.MethodPatch, "/api/v1/clusters/c1/nodegroups/g1"},
+	} {
+		if c := send(p[0], p[1], "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime"); c != http.StatusForbidden {
+			t.Errorf("%s %s: %d, want 403", p[0], p[1], c)
+		}
+	}
+	if c := send(http.MethodGet, "/api/v1/clusters/c1/nodes/w1/drain/preview", "some-other-service"); c != http.StatusForbidden {
+		t.Errorf("another service's token: %d, want 403", c)
+	}
+}

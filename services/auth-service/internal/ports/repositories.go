@@ -17,25 +17,27 @@ import (
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/domain/registry"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/domain/role"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/domain/session"
+	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/domain/telemetrykey"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/domain/tenant"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/domain/user"
 )
 
 // Common repository errors
 var (
-	ErrNotFound        = errors.New("resource not found")
-	ErrUserNotFound    = errors.New("user not found")
-	ErrSessionNotFound = errors.New("session not found")
-	ErrAPIKeyNotFound  = errors.New("api key not found")
-	ErrRoleNotFound    = errors.New("role not found")
-	ErrOTPNotFound     = errors.New("otp not found")
-	ErrAppNotFound     = errors.New("app not found")
-	ErrCloudNotFound   = errors.New("cloudspace not found")
-	ErrTenantNotFound  = errors.New("tenant not found")
-	ErrAlreadyExists   = errors.New("resource already exists")
-	ErrInvalidToken    = errors.New("invalid token")
-	ErrTokenExpired    = errors.New("token expired")
-	ErrTokenRevoked    = errors.New("token revoked")
+	ErrNotFound             = errors.New("resource not found")
+	ErrUserNotFound         = errors.New("user not found")
+	ErrSessionNotFound      = errors.New("session not found")
+	ErrAPIKeyNotFound       = errors.New("api key not found")
+	ErrTelemetryKeyNotFound = errors.New("telemetry ingest key not found")
+	ErrRoleNotFound         = errors.New("role not found")
+	ErrOTPNotFound          = errors.New("otp not found")
+	ErrAppNotFound          = errors.New("app not found")
+	ErrCloudNotFound        = errors.New("cloudspace not found")
+	ErrTenantNotFound       = errors.New("tenant not found")
+	ErrAlreadyExists        = errors.New("resource already exists")
+	ErrInvalidToken         = errors.New("invalid token")
+	ErrTokenExpired         = errors.New("token expired")
+	ErrTokenRevoked         = errors.New("token revoked")
 
 	ErrRegistryCredentialNotFound = errors.New("registry credential not found")
 	ErrAICredentialNotFound       = errors.New("ai credential not found")
@@ -209,4 +211,15 @@ type AppRepository interface {
 	IsUserAssigned(ctx context.Context, appID, userID uuid.UUID) (bool, error)
 	ListUsers(ctx context.Context, appID uuid.UUID, limit, offset int) ([]*user.User, error)
 	ListAppsForUser(ctx context.Context, userID uuid.UUID, limit, offset int) ([]*app.App, error)
+}
+
+// TelemetryKeyRepository stores tenant telemetry ingest keys.
+type TelemetryKeyRepository interface {
+	Create(ctx context.Context, key *telemetrykey.Key) error
+	ListByTenant(ctx context.Context, tenantID uuid.UUID) ([]*telemetrykey.Key, error)
+	// GetActiveByHash returns ErrTelemetryKeyNotFound for an unknown or revoked key.
+	GetActiveByHash(ctx context.Context, keyHash string) (*telemetrykey.Key, error)
+	// Revoke revokes id only if it belongs to tenantID; ErrTelemetryKeyNotFound otherwise.
+	Revoke(ctx context.Context, tenantID, id uuid.UUID) error
+	TouchLastUsed(ctx context.Context, id uuid.UUID, at time.Time) error
 }

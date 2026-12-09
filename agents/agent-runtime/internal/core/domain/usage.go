@@ -13,6 +13,9 @@ type UsageKind string
 const (
 	UsageRun  UsageKind = "run"
 	UsageChat UsageKind = "chat"
+	// UsageService is a call another platform service made and reported
+	// (AgentType holds the service's name).
+	UsageService UsageKind = "service"
 )
 
 // LLMUsage is one model call: its tokens and what it cost. Rows are the

@@ -90,6 +90,9 @@ func (r *RunRepository) ListRuns(ctx context.Context, filter ports.RunFilter) ([
 	if filter.TenantID != "" {
 		q = q.Where("tenant_id = ?", filter.TenantID)
 	}
+	if filter.Trigger != "" {
+		q = q.Where("trigger = ?", filter.Trigger)
+	}
 	limit := filter.Limit
 	if limit <= 0 {
 		limit = 50

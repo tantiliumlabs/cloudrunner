@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -180,7 +181,8 @@ func (c *Client) DiscoverTargets(ctx context.Context) ([]TenantTarget, error) {
 		vclusters, err := c.listVClusters(ctx, token, csID)
 		if err != nil {
 			// One tenant's lookup failing shouldn't drop every other
-			// tenant's targets -- skip and continue.
+			// tenant's targets -- skip and continue, but say so.
+			slog.Warn("vcluster lookup failed", "cloudspace", csID, "err", err)
 			continue
 		}
 		for _, v := range vclusters {
@@ -215,14 +217,34 @@ type vclusterEntry struct {
 }
 
 func (c *Client) listVClusters(ctx context.Context, token, cloudSpaceID string) ([]vclusterEntry, error) {
-	var out struct {
-		Data []vclusterEntry `json:"data"`
-	}
+	var raw json.RawMessage
 	url := fmt.Sprintf("%s/api/v1/cloudspaces/%s/vclusters", c.kubeoperaAPIBaseURL, cloudSpaceID)
-	if err := c.getJSON(ctx, url, token, &out); err != nil {
+	if err := c.getJSON(ctx, url, token, &raw); err != nil {
 		return nil, err
 	}
-	return out.Data, nil
+	return decodeVClusterList(raw)
+}
+
+// decodeVClusterList accepts kubeopera-api's list response: a bare JSON
+// array (what GET /cloudspaces/{id}/vclusters returns), or the same list
+// wrapped as {"data": [...]}. Expecting only the wrapper made every lookup
+// fail, so no tenant had any allowed namespace.
+func decodeVClusterList(raw []byte) ([]vclusterEntry, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) > 0 && raw[0] == '[' {
+		var list []vclusterEntry
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, err
+		}
+		return list, nil
+	}
+	var wrapped struct {
+		Data []vclusterEntry `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &wrapped); err != nil {
+		return nil, err
+	}
+	return wrapped.Data, nil
 }
 
 func (c *Client) getJSON(ctx context.Context, url, token string, out interface{}) error {

@@ -195,7 +195,7 @@ func (h *Handler) retryRemediation(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "remediation not found")
 		case errors.Is(err, services.ErrRemediationNotRetryable):
 			writeError(w, http.StatusConflict, err.Error())
-		case errors.Is(err, services.ErrHealerUnavailable):
+		case errors.Is(err, services.ErrAgentRuntimeUnavailable):
 			writeError(w, http.StatusServiceUnavailable, err.Error())
 		default:
 			writeError(w, http.StatusInternalServerError, err.Error())

@@ -2,6 +2,7 @@ package apikey
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -90,8 +91,21 @@ func (service *Service) ValidateAPIKey(ctx context.Context, key string) (*apikey
 	return apiKeyEntity, nil
 }
 
-func (service *Service) RevokeAPIKey(ctx context.Context, id uuid.UUID) error {
-	return service.repo.Revoke(ctx, id)
+// ErrKeyNotOwned is returned when a user tries to revoke a key that isn't theirs.
+var ErrKeyNotOwned = errors.New("api key not found")
+
+// RevokeAPIKey revokes id only if it belongs to userID.
+func (service *Service) RevokeAPIKey(ctx context.Context, id, userID uuid.UUID) error {
+	keys, err := service.repo.GetByUserID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if k.ID == id {
+			return service.repo.Revoke(ctx, id)
+		}
+	}
+	return ErrKeyNotOwned
 }
 
 func (service *Service) ListAPIKeys(ctx context.Context, userID uuid.UUID) ([]*apikey.APIKey, error) {

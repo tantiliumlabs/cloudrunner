@@ -205,14 +205,15 @@ func (s *AnalysisService) generateDecisions(clusterID string, anomalies []domain
 			d.Target = domain.Target{Kind: "Deployment", Namespace: clusterID}
 			d.Reason = fmt.Sprintf("CPU anomaly detected: %s", a.Message)
 			d.Confidence = 0.85
-			d.AutoApprove = a.Severity == domain.SeverityCritical
+			// Writes are never auto-approved: action-agent queues them for a person.
+			d.AutoApprove = false
 
 		case strings.Contains(a.Metric, "crash_loop") && a.Severity >= domain.SeverityHigh:
 			d.Type = domain.DecisionRestart
 			d.Target = domain.Target{Kind: "Pod", Namespace: clusterID}
 			d.Reason = fmt.Sprintf("CrashLoop anomaly: %s", a.Message)
 			d.Confidence = 0.90
-			d.AutoApprove = true
+			d.AutoApprove = false
 
 		case strings.Contains(a.Metric, "memory_usage") && a.Severity == domain.SeverityCritical:
 			d.Type = domain.DecisionCordon

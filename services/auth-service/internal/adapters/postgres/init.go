@@ -20,6 +20,7 @@ type Repositories struct {
 	RegistryCredential ports.RegistryCredentialRepository
 	AICredential       ports.AICredentialRepository
 	CloudCredential    ports.CloudCredentialRepository
+	TelemetryKey       ports.TelemetryKeyRepository
 }
 
 // NewRepositories creates all repository implementations
@@ -38,5 +39,6 @@ func NewRepositories(db *bun.DB) *Repositories {
 		RegistryCredential: NewRegistryCredentialRepository(db),
 		AICredential:       NewAICredentialRepository(db),
 		CloudCredential:    NewCloudCredentialRepository(db),
+		TelemetryKey:       NewTelemetryKeyRepository(db),
 	}
 }

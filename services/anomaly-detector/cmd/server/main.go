@@ -13,15 +13,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/pressly/goose/v3"
+	"github.com/tantiliumlabs/cloudrunner/services/anomaly-detector/internal/adapters/agentruntime"
 	"github.com/tantiliumlabs/cloudrunner/services/anomaly-detector/internal/adapters/http/authmiddleware"
 	"github.com/tantiliumlabs/cloudrunner/services/anomaly-detector/internal/adapters/http/handler"
-	k8shealer "github.com/tantiliumlabs/cloudrunner/services/anomaly-detector/internal/adapters/kubernetes"
 	"github.com/tantiliumlabs/cloudrunner/services/anomaly-detector/internal/adapters/messaging/rabbitmq"
 	"github.com/tantiliumlabs/cloudrunner/services/anomaly-detector/internal/adapters/repository/postgres"
 	"github.com/tantiliumlabs/cloudrunner/services/anomaly-detector/internal/core/domain"
 	"github.com/tantiliumlabs/cloudrunner/services/anomaly-detector/internal/core/ports"
 	"github.com/tantiliumlabs/cloudrunner/services/anomaly-detector/internal/core/services"
-	"github.com/pressly/goose/v3"
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/pgdialect"
 	"github.com/uptrace/bun/driver/pgdriver"
@@ -37,7 +37,6 @@ func main() {
 	databaseURL = ensureSearchPath(databaseURL, dbSchema)
 	amqpURL := os.Getenv("RABBITMQ_URL")
 	port := envOr("PORT", "8088")
-	autoHeal := os.Getenv("AUTO_HEAL_ENABLED") == "true"
 
 	// ─── Database ───────────────────────────────────────────────────────────────
 	sqldb := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(databaseURL)))
@@ -71,16 +70,18 @@ func main() {
 		}
 	}
 
-	var healer ports.Healer
-	if k8sHealer, err := k8shealer.NewHealer(); err != nil {
-		log.Printf("[warn] Kubernetes healer unavailable: %v — self-healing disabled", err)
+	// AG-9: anomalies go to agent-runtime as automatic runs; this service
+	// no longer acts on the cluster itself.
+	var runs ports.AgentRuns
+	if c := agentruntime.New(os.Getenv("AGENT_RUNTIME_URL"), os.Getenv("AGENT_RUNTIME_INTERNAL_KEY")); c != nil {
+		runs = c
 	} else {
-		healer = k8sHealer
+		log.Printf("[warn] AGENT_RUNTIME_URL/AGENT_RUNTIME_INTERNAL_KEY not set — anomalies are recorded but no runs start")
 	}
 
 	// ─── Services ────────────────────────────────────────────────────────────────
 	anomalySvc := services.NewAnomalyService(repo)
-	healingSvc := services.NewHealingService(repo, healer, publisher)
+	healingSvc := services.NewHealingService(repo, runs, publisher)
 
 	// ─── RabbitMQ Consumer ───────────────────────────────────────────────────────
 	if amqpURL != "" {
@@ -106,7 +107,7 @@ func main() {
 			if err := anomalySvc.RecordEvent(msgCtx, event); err != nil {
 				return fmt.Errorf("record event: %w", err)
 			}
-			return healingSvc.Remediate(msgCtx, event, autoHeal)
+			return healingSvc.Remediate(msgCtx, event)
 		})
 		if consumerErr != nil {
 			log.Printf("[warn] RabbitMQ consumer unavailable: %v — HTTP-only mode", consumerErr)
@@ -135,7 +136,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("[server] anomaly-detector listening on :%s (auto-heal=%v)", port, autoHeal)
+		log.Printf("[server] anomaly-detector listening on :%s (agent-runtime hand-off=%v)", port, runs != nil)
 		if listenErr := srv.ListenAndServe(); listenErr != nil && listenErr != http.ErrServerClosed {
 			log.Fatalf("listen: %v", listenErr)
 		}

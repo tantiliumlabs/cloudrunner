@@ -400,7 +400,7 @@ func main() {
 		}
 	}
 
-	r := setupRouter(cfg, zapLogger, jwtAuth, appHandler, deploymentHandler, strategyHandler, onboardingHandler, vclusterHandler, supportHandler, pipelineHandler, buildHandler, clusterHandler, internalCIHandler, workflowHandler, deployEventHandler, regionHandler, pricingHandler, githubHandler, spendHandler, reportHandler, monitoringHandler, metricsService)
+	r := setupRouter(cfg, zapLogger, jwtAuth, appHandler, deploymentHandler, strategyHandler, onboardingHandler, vclusterHandler, supportHandler, pipelineHandler, buildHandler, clusterHandler, internalCIHandler, workflowHandler, deployEventHandler, regionHandler, pricingHandler, githubHandler, spendHandler, reportHandler, monitoringHandler, metricsService, handlers.NewNamespaceOwnerHandler(appRepo, zapLogger), handlers.NewDeploymentRestartHandler(k8sService, zapLogger))
 
 	srv := &http.Server{
 		Addr:         fmt.Sprintf(":%s", cfg.Port),
@@ -465,6 +465,8 @@ func setupRouter(
 	reportHandler *handlers.ReportHandler,
 	monitoringHandler *handlers.MonitoringHandler,
 	metricsService *prometheusadapter.MetricsService,
+	namespaceOwnerHandler *handlers.NamespaceOwnerHandler,
+	deploymentRestartHandler *handlers.DeploymentRestartHandler,
 ) http.Handler {
 	r := chi.NewRouter()
 
@@ -479,7 +481,15 @@ func setupRouter(
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
-	r.Use(httprate.LimitByIP(100, 1*time.Minute))
+	// Rate limit per connection address: the same key the deprecated
+	// httprate.LimitByIP used. Behind ingress-nginx that address is the
+	// ingress pod, so browser traffic shares one bucket per ingress pod;
+	// keying on X-Forwarded-For would need a trust decision for the direct
+	// service-to-service callers too (follow-up).
+	r.Use(middleware.ClientIPFromRemoteAddr)
+	r.Use(httprate.LimitBy(100, 1*time.Minute, func(r *http.Request) (string, error) {
+		return httprate.CanonicalizeIP(middleware.GetClientIP(r.Context())), nil
+	}))
 	r.Use(httpmiddleware.MetricsMiddleware(metricsService))
 
 	r.Get("/", handlers.SwaggerUIHandler)
@@ -508,6 +518,10 @@ func setupRouter(
 		r.Get("/clusters", clusterHandler.ListInternal)
 		// incident-manager's change feed for correlating incidents.
 		r.Get("/deploy-events", deployEventHandler.ListInternal)
+		// agent-runtime: which tenant owns a namespace an anomaly came from.
+		r.Get("/namespace-owner", namespaceOwnerHandler.Get)
+		// agent-runtime's rollback_deployment tool (and its dry run).
+		r.Post("/deployments/restart", deploymentRestartHandler.Restart)
 	})
 
 	r.Route("/api/v1", func(r chi.Router) {

@@ -47,10 +47,10 @@ func (h *Handler) WithNodeManagement(nm *NodeManagement) *Handler {
 }
 
 func (h *Handler) registerNodeManagementRoutes(r chi.Router) {
-	r.Group(func(r chi.Router) {
-		r.Use(requireSuperAdmin)
-		r.Get("/clusters", h.listClusters)
-		r.Route("/clusters/{cluster}", func(r chi.Router) {
+	r.With(requireSuperAdmin).Get("/clusters", h.listClusters)
+	r.Route("/clusters/{cluster}", func(r chi.Router) {
+		r.Group(func(r chi.Router) {
+			r.Use(requireSuperAdmin)
 			r.Get("/nodes", h.listClusterNodes)
 			r.Get("/nodes/{node}", h.getClusterNode)
 			r.Get("/nodes/{node}/pods", h.nodePods)
@@ -58,16 +58,35 @@ func (h *Handler) registerNodeManagementRoutes(r chi.Router) {
 			r.Get("/nodes/{node}/actions", h.nodeActions)
 			r.Post("/nodes/{node}/cordon", h.cordonNode)
 			r.Post("/nodes/{node}/uncordon", h.uncordonNode)
-			r.Get("/nodes/{node}/drain/preview", h.drainPreview)
-			r.Post("/nodes/{node}/drain", h.startDrain)
-			r.Get("/drains/current", h.currentDrain)
-			r.Get("/drains/{drainId}", h.getDrain)
 
 			r.Get("/autopilot", h.autopilotStatus)
 			r.Get("/nodegroups", h.listNodeGroups)
 			r.Get("/nodegroups/{group}", h.getNodeGroup)
 			r.Patch("/nodegroups/{group}", h.resizeNodeGroup)
 		})
+		// Drains are also started by agent-runtime's drain_node_action tool,
+		// once a person has approved it there (it replaced action-agent-srv's
+		// drain). The drain's own safety checks apply to it the same way.
+		r.Group(func(r chi.Router) {
+			r.Use(requireSuperAdminOrAgentRuntime)
+			r.Get("/nodes/{node}/drain/preview", h.drainPreview)
+			r.Post("/nodes/{node}/drain", h.startDrain)
+			r.Get("/drains/current", h.currentDrain)
+			r.Get("/drains/{drainId}", h.getDrain)
+		})
+	})
+}
+
+// agentRuntimeUserID is the user_id in agent-runtime's service tokens.
+const agentRuntimeUserID = "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime"
+
+func requireSuperAdminOrAgentRuntime(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, ok := authMiddleware.ClaimsFromContext(r.Context()); ok && c.UserType == "service" && c.UserID == agentRuntimeUserID {
+			next.ServeHTTP(w, r)
+			return
+		}
+		requireSuperAdmin(next).ServeHTTP(w, r)
 	})
 }
 

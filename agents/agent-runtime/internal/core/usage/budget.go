@@ -18,6 +18,9 @@ type Budget struct {
 	// (platform staff runs and automatic runs).
 	PerTenant float64
 	Platform  float64
+	// Limit, when set, replaces PerTenant and Platform: it returns the cap
+	// for a tenant ("" is the platform), e.g. Limits.USD.
+	Limit func(ctx context.Context, tenant string) float64
 	// CacheFor is how long a month-to-date total is reused, so a run of many
 	// calls does not query on every one. Spend can overshoot by what is spent
 	// within this window.
@@ -48,6 +51,9 @@ func (b *Budget) Check(ctx context.Context, req *llm.Request) error {
 	limit := b.PerTenant
 	if req.Tenant == "" {
 		limit = b.Platform
+	}
+	if b.Limit != nil {
+		limit = b.Limit(ctx, req.Tenant)
 	}
 	if limit <= 0 {
 		return nil

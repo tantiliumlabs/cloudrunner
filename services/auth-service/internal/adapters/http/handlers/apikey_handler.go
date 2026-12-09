@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -114,7 +115,13 @@ func (handler *APIKeyHandler) ListAPIKeys(httpResponseWriter http.ResponseWriter
 		return
 	}
 
-	respondJSON(httpResponseWriter, http.StatusOK, keys)
+	// Never return the entity itself: it carries the key hash.
+	out := make([]APIKeyDTO, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, APIKeyDTO{ID: k.ID, Name: k.Name, Prefix: k.Prefix, Scopes: k.Scopes,
+			LastUsedAt: k.LastUsedAt, ExpiresAt: k.ExpiresAt, CreatedAt: k.CreatedAt})
+	}
+	respondJSON(httpResponseWriter, http.StatusOK, out)
 }
 
 // RevokeAPIKey godoc
@@ -137,7 +144,12 @@ func (handler *APIKeyHandler) RevokeAPIKey(httpResponseWriter http.ResponseWrite
 		return
 	}
 
-	if err := handler.service.RevokeAPIKey(httpRequest.Context(), apiKeyUUID); err != nil {
+	callerID, _ := uuid.Parse(httpRequest.Context().Value(middleware.ContextKeyUserID).(string))
+	if err := handler.service.RevokeAPIKey(httpRequest.Context(), apiKeyUUID, callerID); err != nil {
+		if errors.Is(err, apikey.ErrKeyNotOwned) {
+			respondError(httpResponseWriter, http.StatusNotFound, "API key not found")
+			return
+		}
 		respondError(httpResponseWriter, http.StatusInternalServerError, err.Error())
 		return
 	}

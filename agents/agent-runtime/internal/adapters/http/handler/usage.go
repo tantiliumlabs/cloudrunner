@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -12,10 +13,10 @@ import (
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/usage"
 )
 
-// UsageLimits are the monthly spend caps in US dollars (0: none).
-type UsageLimits struct {
-	PerTenant float64
-	Platform  float64
+// UsageLimits gives the monthly cap in force for a tenant ("" is the
+// platform); usage.Limits.
+type UsageLimits interface {
+	For(ctx context.Context, tenant string) usage.Limit
 }
 
 // SetUsage enables GET /api/v1/usage.
@@ -122,9 +123,9 @@ func (h *Handler) usageReport(w http.ResponseWriter, r *http.Request) {
 	if !uq.AllTenants {
 		tenant := uq.TenantID
 		resp.Tenant = &tenant
-		limit := h.limits.PerTenant
-		if tenant == "" {
-			limit = h.limits.Platform
+		var limit float64
+		if h.limits != nil {
+			limit = h.limits.For(r.Context(), tenant).USD
 		}
 		if limit > 0 {
 			resp.MonthlyLimitUSD = limit

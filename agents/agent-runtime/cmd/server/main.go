@@ -30,13 +30,14 @@ import (
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/http/httpmetrics"
 	authMiddleware "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/http/middleware"
 	mcpAdapter "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/mcp"
-	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/messaging/rabbitmq"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/queue"
 	pgRepo "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/repository/postgres"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/telemetry"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/tenants"
+	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/domain"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/gate"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/policy"
+	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/ports"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/services"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/usage"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/llm"
@@ -129,16 +130,19 @@ func main() {
 		slog.Error("invalid LLM_PRICES", "err", err)
 		os.Exit(1)
 	}
-	limits := httpHandler.UsageLimits{
-		PerTenant: envFloat("AGENT_MONTHLY_BUDGET_USD"),
-		Platform:  envFloat("AGENT_PLATFORM_MONTHLY_BUDGET_USD"),
-	}
+	// Caps: staff settings in agents.spend_limits (Symphony), falling back
+	// to these env values.
+	spendLimitRepo := pgRepo.NewSpendLimitRepository(db)
+	limits := usage.NewLimits(spendLimitRepo,
+		envFloat("AGENT_MONTHLY_BUDGET_USD"),
+		envFloat("AGENT_PLATFORM_MONTHLY_BUDGET_USD"))
 	meter := usage.NewMeter(usageRepo, prices, aiCredClient)
-	budget := usage.NewBudget(usageRepo, limits.PerTenant, limits.Platform)
+	budget := usage.NewBudget(usageRepo, limits.EnvTenant, limits.EnvPlatform)
+	budget.Limit = limits.USD
 	gateway.Meter = meter.Record
 	gateway.Budget = budget.Check
 	gateway.Observe = telemetry.ObserveModel
-	slog.Info("ai spend caps", "per_tenant_usd", limits.PerTenant, "platform_usd", limits.Platform)
+	slog.Info("ai spend caps (env defaults)", "per_tenant_usd", limits.EnvTenant, "platform_usd", limits.EnvPlatform)
 	urls := tools.NewServiceURLs()
 
 	// The policy gate (AG-4) decides every agent tool call. The policy is code:
@@ -212,21 +216,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	mqURL := os.Getenv("RABBITMQ_URL")
-	if mqURL != "" {
-		consumer, err := rabbitmq.NewInsightConsumer(mqURL)
-		if err != nil {
-			slog.Warn("insight consumer unavailable", "err", err)
-		} else {
-			defer consumer.Close()
-			if err := consumer.Start(ctx, svc.ProcessInsight); err != nil {
-				slog.Error("start insight consumer", "err", err)
-				os.Exit(1)
-			}
-			slog.Info("insight consumer started, auto-trigger enabled")
-		}
-	}
-
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8097"
@@ -262,6 +251,28 @@ func main() {
 
 	h := httpHandler.New(svc, tenantsClient, streamingRunner, approvalGate)
 	h.SetUsage(usageRepo, limits)
+	h.SetSpendLimits(spendLimitRepo, limits)
+	// Other services meter their model calls here (AI_USAGE_* on their side).
+	if key := strings.TrimSpace(os.Getenv("AI_USAGE_INTERNAL_KEY")); key != "" {
+		h.SetInternalUsage(key, meter, budget)
+		slog.Info("internal usage metering enabled")
+
+		// AG-9: anomaly-detector hands each anomaly over for an automatic
+		// run (same internal key). kubeopera-api says which tenant owns the
+		// anomaly's namespace; without it only platform namespaces are run.
+		owners := tenants.NewOwners(
+			strings.TrimSpace(os.Getenv("KUBEOPERA_API_BASE_URL")),
+			strings.TrimSpace(os.Getenv("KUBEOPERA_INTERNAL_API_KEY")),
+		)
+		var ownerLookup ports.NamespaceOwners = unknownOwners{}
+		if owners.Configured() {
+			ownerLookup = owners
+		} else {
+			slog.Warn("KUBEOPERA_INTERNAL_API_KEY not set: anomalies in tenant namespaces will not start runs")
+		}
+		h.SetAnomalies(services.NewAnomalyTrigger(svc, ownerLookup, strings.ToLower(os.Getenv("AGENT_ANOMALY_MIN_SEVERITY"))))
+		slog.Info("anomaly-triggered runs enabled")
+	}
 	httpHandler.RegisterRoutes(r, h, jwtAuth)
 
 	// The read-only platform tool catalogue over MCP (streamable HTTP), for
@@ -363,4 +374,15 @@ func ensureSearchPath(dsn, schema string) string {
 		sep = "&"
 	}
 	return dsn + sep + "search_path=" + schema
+}
+
+// unknownOwners is used when kubeopera-api can't be asked: vCluster
+// namespaces are treated as unknown (no run), everything else as platform.
+type unknownOwners struct{}
+
+func (unknownOwners) TenantFor(_ context.Context, namespace string) (string, error) {
+	if strings.HasPrefix(namespace, "vcluster-") {
+		return "", domain.ErrOwnerUnknown
+	}
+	return "", nil
 }

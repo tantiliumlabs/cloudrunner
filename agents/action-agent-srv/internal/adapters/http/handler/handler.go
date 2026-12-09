@@ -25,11 +25,15 @@ func RegisterRoutes(r chi.Router, svc *services.ActionService, executor ports.Ku
 		r.Get("/actions", h.listActions)
 		r.Get("/actions/pending", h.listPending)
 		r.Get("/actions/{id}", h.getAction)
-		r.Post("/actions/{id}/approve", h.approveAction)
-		r.Post("/actions/{id}/reject", h.rejectAction)
-		r.Post("/actions/drain", h.drainNode)
+		// Queue decisions and node changes are platform-wide: staff only.
+		// rollback stays open to any signed-in caller because agent-runtime
+		// calls it for tenant runs (with the tenant's token), after its
+		// policy gate and with the namespace pinned to the tenant's own.
+		r.With(authMiddleware.RequireNonCustomer).Post("/actions/{id}/approve", h.approveAction)
+		r.With(authMiddleware.RequireNonCustomer).Post("/actions/{id}/reject", h.rejectAction)
+		r.With(authMiddleware.RequireNonCustomer).Post("/actions/drain", h.drainNode)
 		r.Post("/actions/rollback", h.rollbackDeployment)
-		r.Post("/actions/uncordon", h.uncordonNode)
+		r.With(authMiddleware.RequireNonCustomer).Post("/actions/uncordon", h.uncordonNode)
 	})
 }
 
