@@ -32,7 +32,10 @@ func (f *fakeRepo) ListEvents(ctx context.Context, clusterID, namespace, severit
 	return nil, nil
 }
 func (f *fakeRepo) GetEvent(ctx context.Context, id string) (*domain.AnomalyEvent, error) {
-	return nil, nil
+	if id == "" || id == "missing" {
+		return nil, errors.New("not found")
+	}
+	return &domain.AnomalyEvent{ID: id, ClusterID: "host", Namespace: "vcluster-acme", Metric: "crash_loop_count", Severity: domain.SeverityCritical}, nil
 }
 func (f *fakeRepo) AcknowledgeEvent(ctx context.Context, id string) error { return nil }
 func (f *fakeRepo) GetStats(ctx context.Context, clusterID string) (*domain.AnomalyStats, error) {
@@ -78,131 +81,110 @@ func (f *fakeRepo) UpdateRemediation(ctx context.Context, log *domain.Remediatio
 	return nil
 }
 
-type fakeHealer struct {
-	err error
+type fakeRuns struct {
+	res  ports.Handoff
+	err  error
+	got  *domain.AnomalyEvent
+	hint domain.ActionType
 }
 
-func (h *fakeHealer) Execute(ctx context.Context, action ports.HealingAction) error {
-	return h.err
+func (r *fakeRuns) Investigate(ctx context.Context, ev *domain.AnomalyEvent, suggested domain.ActionType) (ports.Handoff, error) {
+	r.got, r.hint = ev, suggested
+	return r.res, r.err
 }
 
-type fakePublisher struct{}
+type fakePublisher struct{ got []*domain.RemediationLog }
 
 func (p *fakePublisher) PublishRemediation(ctx context.Context, log *domain.RemediationLog) error {
+	p.got = append(p.got, log)
 	return nil
 }
 func (p *fakePublisher) Close() {}
 
-func waitForUpdate(t *testing.T, updates chan *domain.RemediationLog) *domain.RemediationLog {
-	t.Helper()
-	select {
-	case final := <-updates:
-		return final
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for async retry to complete")
-		return nil
+func event() *domain.AnomalyEvent {
+	return &domain.AnomalyEvent{ID: "a1", ClusterID: "host", Namespace: "vcluster-acme", Resource: "web-1", Metric: "crash_loop_count", Severity: domain.SeverityCritical}
+}
+
+func TestRemediate_HandsOffAndRecordsRun(t *testing.T) {
+	repo := newFakeRepo()
+	runs := &fakeRuns{res: ports.Handoff{Status: "started", RunID: "r1", TenantID: "t1"}}
+	pub := &fakePublisher{}
+	svc := services.NewHealingService(repo, runs, pub)
+	if err := svc.Remediate(context.Background(), event()); err != nil {
+		t.Fatal(err)
+	}
+	final := <-repo.updates
+	if final.Status != domain.RemediationHandedOff || final.RunID != "r1" || final.TenantID != "t1" || final.CompletedAt == nil {
+		t.Fatalf("log %+v", final)
+	}
+	if runs.got.ID != "a1" || runs.hint != domain.ActionRestartPod {
+		t.Fatalf("hand-off %+v hint %s", runs.got, runs.hint)
+	}
+	if len(pub.got) != 1 {
+		t.Fatalf("published %d", len(pub.got))
 	}
 }
 
-func TestRetry_FailedRemediation_ExecutesAndSucceeds(t *testing.T) {
-	repo := newFakeRepo()
-	original := &domain.RemediationLog{
-		ID:         "orig-1",
-		AnomalyID:  "anomaly-1",
-		ClusterID:  "cluster-1",
-		ActionType: domain.ActionRestartPod,
-		TargetKind: "Pod",
-		TargetName: "web-abc123",
-		Namespace:  "default",
-		Status:     domain.RemediationFailed,
-		ErrorMsg:   "pod not found",
+func TestRemediate_SkippedAndFailedAreNotSuccess(t *testing.T) {
+	cases := []struct {
+		name string
+		runs ports.AgentRuns
+		want domain.RemediationStatus
+		note string
+	}{
+		{"no agent-runtime", nil, domain.RemediationSkipped, "agent-runtime is not configured"},
+		{"run in progress", &fakeRuns{res: ports.Handoff{Status: "already_active", Reason: "busy"}}, domain.RemediationSkipped, "already_active: busy"},
+		{"unknown owner", &fakeRuns{res: ports.Handoff{Status: "unknown_owner"}}, domain.RemediationSkipped, "unknown_owner"},
+		{"agent-runtime down", &fakeRuns{err: errors.New("connection refused")}, domain.RemediationFailed, ""},
 	}
-	repo.remediations[original.ID] = original
-
-	svc := services.NewHealingService(repo, &fakeHealer{}, &fakePublisher{})
-
-	rlog, err := svc.Retry(context.Background(), original.ID)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if rlog.ID == original.ID {
-		t.Fatal("expected a new remediation ID, got the same as the original")
-	}
-	if rlog.Status != domain.RemediationExecuting {
-		t.Fatalf("expected initial status executing, got %s", rlog.Status)
-	}
-
-	final := waitForUpdate(t, repo.updates)
-	if final.Status != domain.RemediationSuccess {
-		t.Fatalf("expected final status success, got %s", final.Status)
-	}
-	if final.TargetName != original.TargetName || final.ActionType != original.ActionType {
-		t.Fatalf("expected retry to reuse the original target/action, got %+v", final)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			repo := newFakeRepo()
+			svc := services.NewHealingService(repo, c.runs, nil)
+			if err := svc.Remediate(context.Background(), event()); err != nil {
+				t.Fatal(err)
+			}
+			final := <-repo.updates
+			if final.Status != c.want || final.Note != c.note || final.RunID != "" {
+				t.Fatalf("log %+v", final)
+			}
+			if c.want == domain.RemediationFailed && final.ErrorMsg == "" {
+				t.Fatal("failure without an error message")
+			}
+		})
 	}
 }
 
-func TestRetry_HealerFails_MarksNewAttemptFailed(t *testing.T) {
+func TestRetry_HandsOffAgain(t *testing.T) {
 	repo := newFakeRepo()
-	original := &domain.RemediationLog{
-		ID:         "orig-2",
-		ActionType: domain.ActionCordonNode,
-		TargetKind: "Node",
-		TargetName: "node-1",
-		Status:     domain.RemediationFailed,
+	repo.remediations["f1"] = &domain.RemediationLog{ID: "f1", AnomalyID: "a1", Status: domain.RemediationFailed, ActionType: domain.ActionRestartPod}
+	runs := &fakeRuns{res: ports.Handoff{Status: "started", RunID: "r2"}}
+	svc := services.NewHealingService(repo, runs, nil)
+	got, err := svc.Retry(context.Background(), "f1")
+	if err != nil || got.ID == "f1" || got.Status != domain.RemediationHandedOff || got.RunID != "r2" || got.Note != "retry of f1" {
+		t.Fatalf("retry %+v %v", got, err)
 	}
-	repo.remediations[original.ID] = original
-
-	svc := services.NewHealingService(repo, &fakeHealer{err: errors.New("api server unreachable")}, &fakePublisher{})
-
-	if _, err := svc.Retry(context.Background(), original.ID); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	final := waitForUpdate(t, repo.updates)
-	if final.Status != domain.RemediationFailed {
-		t.Fatalf("expected final status failed, got %s", final.Status)
-	}
-	if final.ErrorMsg == "" {
-		t.Fatal("expected error message to be set")
+	if repo.remediations["f1"].Status != domain.RemediationFailed {
+		t.Fatal("original changed")
 	}
 }
 
-func TestRetry_NotFound_ReturnsErrRemediationNotFound(t *testing.T) {
+func TestRetry_Errors(t *testing.T) {
 	repo := newFakeRepo()
-	svc := services.NewHealingService(repo, &fakeHealer{}, &fakePublisher{})
-
-	_, err := svc.Retry(context.Background(), "does-not-exist")
-	if !errors.Is(err, services.ErrRemediationNotFound) {
-		t.Fatalf("expected ErrRemediationNotFound, got %v", err)
+	repo.remediations["ok"] = &domain.RemediationLog{ID: "ok", Status: domain.RemediationHandedOff}
+	repo.remediations["f1"] = &domain.RemediationLog{ID: "f1", AnomalyID: "a1", Status: domain.RemediationFailed}
+	repo.remediations["f2"] = &domain.RemediationLog{ID: "f2", AnomalyID: "missing", Status: domain.RemediationFailed}
+	svc := services.NewHealingService(repo, &fakeRuns{}, nil)
+	if _, err := svc.Retry(context.Background(), "nope"); !errors.Is(err, services.ErrRemediationNotFound) {
+		t.Fatalf("not found: %v", err)
 	}
-}
-
-func TestRetry_NotFailedStatus_ReturnsErrRemediationNotRetryable(t *testing.T) {
-	repo := newFakeRepo()
-	repo.remediations["ok-1"] = &domain.RemediationLog{ID: "ok-1", Status: domain.RemediationSuccess}
-	svc := services.NewHealingService(repo, &fakeHealer{}, &fakePublisher{})
-
-	_, err := svc.Retry(context.Background(), "ok-1")
-	if !errors.Is(err, services.ErrRemediationNotRetryable) {
-		t.Fatalf("expected ErrRemediationNotRetryable, got %v", err)
+	if _, err := svc.Retry(context.Background(), "ok"); !errors.Is(err, services.ErrRemediationNotRetryable) {
+		t.Fatalf("not retryable: %v", err)
 	}
-}
-
-func TestRetry_NoHealerConfigured_ReturnsErrHealerUnavailable(t *testing.T) {
-	repo := newFakeRepo()
-	repo.remediations["orig-3"] = &domain.RemediationLog{ID: "orig-3", Status: domain.RemediationFailed}
-	// A nil ports.Healer mirrors main.go's real fallback when the process
-	// starts without a reachable Kubernetes cluster.
-	svc := services.NewHealingService(repo, nil, &fakePublisher{})
-
-	_, err := svc.Retry(context.Background(), "orig-3")
-	if !errors.Is(err, services.ErrHealerUnavailable) {
-		t.Fatalf("expected ErrHealerUnavailable, got %v", err)
+	if _, err := svc.Retry(context.Background(), "f2"); !errors.Is(err, services.ErrRemediationNotFound) {
+		t.Fatalf("missing anomaly: %v", err)
 	}
-	repo.mu.Lock()
-	n := len(repo.remediations)
-	repo.mu.Unlock()
-	if n != 1 {
-		t.Fatalf("expected no new remediation to be saved when the healer is unavailable, have %d rows", n)
+	if _, err := services.NewHealingService(repo, nil, nil).Retry(context.Background(), "f1"); !errors.Is(err, services.ErrAgentRuntimeUnavailable) {
+		t.Fatalf("no agent-runtime: %v", err)
 	}
 }

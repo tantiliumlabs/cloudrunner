@@ -240,11 +240,12 @@ func TestDurableRuns(t *testing.T) {
 	t.Run("one automatic run per cluster at a time", func(t *testing.T) {
 		r := &scriptedRunner{usage: e.usage, results: func(int) error { return nil }, block: make(chan struct{})}
 		svc := start(t, e, r)
-		insight := &domain.InsightMessage{ClusterID: "storm", RiskScore: 95, Summary: "cpu"}
+		trigger := services.NewAnomalyTrigger(svc, nil, "high")
+		anomaly := &domain.AnomalyEvent{AnomalyID: "a1", ClusterID: "storm", Metric: "cpu_usage_pct", Severity: "critical"}
 		var wg sync.WaitGroup
 		for range 5 {
 			wg.Add(1)
-			go func() { defer wg.Done(); svc.ProcessInsight(insight) }()
+			go func() { defer wg.Done(); _, _ = trigger.Handle(ctx, anomaly) }()
 		}
 		wg.Wait()
 		runs, err := e.runs.ListRuns(ctx, ports.RunFilter{ClusterID: "storm"})
@@ -253,8 +254,10 @@ func TestDurableRuns(t *testing.T) {
 		}
 		close(r.block)
 		waitFinished(t, e, runs[0].ID)
-		// Once it finishes, the next insight starts a new run.
-		svc.ProcessInsight(insight)
+		// Once it finishes, the next anomaly starts a new run.
+		if res, err := trigger.Handle(ctx, anomaly); err != nil || res.Status != services.AnomalyStarted {
+			t.Fatalf("after finish: %+v %v", res, err)
+		}
 		runs, _ = e.runs.ListRuns(ctx, ports.RunFilter{ClusterID: "storm"})
 		if len(runs) != 2 {
 			t.Fatalf("after finish: runs %d", len(runs))

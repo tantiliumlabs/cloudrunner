@@ -24,6 +24,11 @@ func testSpec() ports.NamespaceSpec {
 	}
 }
 
+// apiServer fakes default/kubernetes as Endpoints because that is what
+// DataPlane.apiServerEndpoints reads. Moving both to EndpointSlice needs an
+// RBAC change in gitops-iac first (follow-up).
+//
+//nolint:staticcheck // SA1019: see above.
 func apiServer() *corev1.Endpoints {
 	return &corev1.Endpoints{
 		ObjectMeta: metav1.ObjectMeta{Name: "kubernetes", Namespace: "default"},

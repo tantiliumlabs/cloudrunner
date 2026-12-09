@@ -1,6 +1,6 @@
 // Package auth lets agent-runtime authenticate itself to downstream
 // services that require a JWT signed with the shared JWT_ACCESS_SECRET
-// (action-agent-srv, kubeopera-api, anomaly-detector, slo-manager,
+// (kubeopera-api, anomaly-detector, slo-manager,
 // incident-manager, nodes-manager). agent-runtime has no per-tenant
 // context of its own today, so it mints tokens for a platform-wide
 // "service" identity rather than impersonating any tenant -- the same way

@@ -16,7 +16,8 @@ const (
 	SeverityCritical Severity = "critical"
 )
 
-// ActionType defines the self-healing action to take.
+// ActionType is the detector's suggested remedy. Since AG-9 it is only a
+// hint passed to agent-runtime, which decides and proposes changes.
 type ActionType string
 
 const (
@@ -30,10 +31,18 @@ const (
 type RemediationStatus string
 
 const (
-	RemediationPending   RemediationStatus = "pending"
+	RemediationPending RemediationStatus = "pending"
+	// RemediationHandedOff: agent-runtime started an automatic run (RunID).
+	RemediationHandedOff RemediationStatus = "handed_off"
+	// RemediationSkipped: no run was started; Note says why (below the
+	// severity threshold, a run already in progress, unknown owner, ...).
+	RemediationSkipped RemediationStatus = "skipped"
+	// RemediationFailed: the hand-off failed (ErrorMsg); it can be retried.
+	RemediationFailed RemediationStatus = "failed"
+	// Executing and Success are only on rows from before AG-9, when this
+	// service acted on the cluster itself.
 	RemediationExecuting RemediationStatus = "executing"
 	RemediationSuccess   RemediationStatus = "success"
-	RemediationFailed    RemediationStatus = "failed"
 )
 
 // AlertCondition is the comparison used in alert rules.
@@ -94,6 +103,9 @@ type RemediationLog struct {
 	Namespace   string            `bun:"namespace"      json:"namespace"`
 	Status      RemediationStatus `bun:"status"         json:"status"`
 	ErrorMsg    string            `bun:"error_msg"      json:"error_msg,omitempty"`
+	RunID       string            `bun:"run_id"         json:"run_id,omitempty"`
+	TenantID    string            `bun:"tenant_id"      json:"tenant_id,omitempty"`
+	Note        string            `bun:"note"           json:"note,omitempty"`
 	ExecutedAt  time.Time         `bun:"executed_at"    json:"executed_at"`
 	CompletedAt *time.Time        `bun:"completed_at"   json:"completed_at,omitempty"`
 }

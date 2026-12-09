@@ -14,6 +14,7 @@ import (
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/domain"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/ports"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/services"
+	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/usage"
 )
 
 type Handler struct {
@@ -23,6 +24,16 @@ type Handler struct {
 	approvals ports.Approvals
 	usage     ports.UsageRepository
 	limits    UsageLimits
+	// Staff-set spend caps (spend_limits.go).
+	spendLimits ports.SpendLimitRepository
+	limitCache  *usage.Limits
+
+	// Internal metering for the platform's other services (internal_usage.go).
+	internalKey string
+	recorder    UsageRecorder
+	budget      BudgetChecker
+	// Automatic runs for anomalies (anomalies.go).
+	anomalies AnomalyHandler
 }
 
 func New(svc *services.RunService, tenantsClient *tenants.Client, chatter ports.Chatter, approvals ports.Approvals) *Handler {
@@ -45,6 +56,8 @@ func callerTenantID(claims *authMiddleware.Claims) string {
 
 func RegisterRoutes(r chi.Router, h *Handler, jwtAuth *authMiddleware.JWTAuth) {
 	r.Get("/healthz", h.healthz)
+	// Service-to-service metering: its own key, not a user's JWT.
+	h.registerInternalUsage(r)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(authMiddleware.RequireAuth(jwtAuth))
 		r.Post("/runs", h.createRun)
@@ -61,6 +74,11 @@ func RegisterRoutes(r chi.Router, h *Handler, jwtAuth *authMiddleware.JWTAuth) {
 		}
 		if h.usage != nil {
 			r.Get("/usage", h.usageReport)
+		}
+		if h.spendLimits != nil {
+			r.Get("/usage/limits", h.listSpendLimits)
+			r.Put("/usage/limits/{scope}", h.putSpendLimit)
+			r.Delete("/usage/limits/{scope}", h.deleteSpendLimit)
 		}
 	})
 }
@@ -131,6 +149,11 @@ func (h *Handler) listRuns(w http.ResponseWriter, r *http.Request) {
 		Status:    domain.RunStatus(q.Get("status")),
 		ClusterID: q.Get("cluster_id"),
 		TenantID:  callerTenantID(claims),
+		Trigger:   q.Get("trigger"),
+	}
+	if filter.Trigger != "" && filter.Trigger != "auto" && filter.Trigger != "manual" {
+		http.Error(w, "trigger must be auto or manual", http.StatusBadRequest)
+		return
 	}
 	runs, err := h.svc.ListRuns(r.Context(), filter)
 	if err != nil {

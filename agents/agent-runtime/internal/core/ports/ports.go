@@ -26,7 +26,9 @@ type RunFilter struct {
 	// TenantID restricts to runs owned by this tenant -- set for a
 	// customer caller, left empty for super_admin's unrestricted listing.
 	TenantID string
-	Limit    int
+	// Trigger is "auto" or "manual"; empty lists both.
+	Trigger string
+	Limit   int
 }
 
 type AgentRunner interface {
@@ -86,6 +88,21 @@ type UsageRepository interface {
 	Totals(ctx context.Context, q UsageQuery) ([]domain.UsageTotal, error)
 	// RunTotals sums a run's calls and names the model of its latest call.
 	RunTotals(ctx context.Context, runID string) (domain.UsageTotal, string, error)
+}
+
+// SpendLimitRepository stores the monthly spend caps staff set.
+type SpendLimitRepository interface {
+	ListSpendLimits(ctx context.Context) ([]domain.SpendLimit, error)
+	// PutSpendLimit creates or replaces the cap for l.Scope.
+	PutSpendLimit(ctx context.Context, l *domain.SpendLimit) error
+	// DeleteSpendLimit removes a cap, so the scope falls back to its default.
+	DeleteSpendLimit(ctx context.Context, scope string) error
+}
+
+// NamespaceOwners says which tenant owns a host-cluster namespace: "" for
+// the platform, domain.ErrOwnerUnknown for a vCluster with no known tenant.
+type NamespaceOwners interface {
+	TenantFor(ctx context.Context, namespace string) (string, error)
 }
 
 // RunQueue makes runs durable: Enqueue stores a new run and queues its

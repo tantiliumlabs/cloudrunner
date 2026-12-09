@@ -17,29 +17,31 @@ import (
 var ErrRemediationNotFound = errors.New("remediation not found")
 
 // ErrRemediationNotRetryable is returned by Retry when the remediation is not
-// in a failed state -- only failed remediations can be retried.
+// in a failed state -- only failed hand-offs can be retried.
 var ErrRemediationNotRetryable = errors.New("remediation is not in a failed state")
 
-// ErrHealerUnavailable is returned by Retry when this instance has no
-// Kubernetes healer configured (e.g. started without a reachable cluster).
-// Calling s.healer.Execute on a nil interface would panic the whole process
-// from inside an unrecovered goroutine, so this is checked explicitly rather
-// than left to fail at the call site.
-var ErrHealerUnavailable = errors.New("no Kubernetes healer configured on this instance")
+// ErrAgentRuntimeUnavailable is returned by Retry when this instance has no
+// agent-runtime configured.
+var ErrAgentRuntimeUnavailable = errors.New("agent-runtime is not configured on this instance")
 
-// HealingService decides and executes self-healing actions for anomaly events.
+// HealingService hands anomalies to agent-runtime (AG-9). It no longer acts
+// on the cluster: agent-runtime starts an automatic run, scoped to the
+// tenant that owns the namespace, and any change it proposes waits for a
+// person to approve it. Each hand-off is recorded as a RemediationLog.
 type HealingService struct {
 	repo      ports.AnomalyRepository
-	healer    ports.Healer
+	runs      ports.AgentRuns
 	publisher ports.EventPublisher
 }
 
-func NewHealingService(repo ports.AnomalyRepository, healer ports.Healer, publisher ports.EventPublisher) *HealingService {
-	return &HealingService{repo: repo, healer: healer, publisher: publisher}
+// NewHealingService: runs may be nil (no agent-runtime); anomalies are then
+// recorded with a skipped hand-off.
+func NewHealingService(repo ports.AnomalyRepository, runs ports.AgentRuns, publisher ports.EventPublisher) *HealingService {
+	return &HealingService{repo: repo, runs: runs, publisher: publisher}
 }
 
-// Decide maps an anomaly event to the appropriate healing action type.
-// Conservative by default — only three safe automated actions.
+// Decide maps an anomaly event to the detector's suggested remedy, passed to
+// agent-runtime as a hint.
 func (s *HealingService) Decide(event *domain.AnomalyEvent) domain.ActionType {
 	switch {
 	case event.Metric == "crash_loop_count" && (event.Severity == domain.SeverityHigh || event.Severity == domain.SeverityCritical):
@@ -53,15 +55,13 @@ func (s *HealingService) Decide(event *domain.AnomalyEvent) domain.ActionType {
 	}
 }
 
-// Remediate creates a RemediationLog and executes the decided action.
-func (s *HealingService) Remediate(ctx context.Context, event *domain.AnomalyEvent, autoExecute bool) error {
+// Remediate hands the event to agent-runtime and records the outcome. A
+// failed hand-off is recorded (and can be retried), not returned, so the
+// broker doesn't redeliver the anomaly.
+func (s *HealingService) Remediate(ctx context.Context, event *domain.AnomalyEvent) error {
 	action := s.Decide(event)
-
-	healingID := uuid.New().String()
-	now := time.Now().UTC()
-
 	rlog := &domain.RemediationLog{
-		ID:         healingID,
+		ID:         uuid.New().String(),
 		AnomalyID:  event.ID,
 		ClusterID:  event.ClusterID,
 		ActionType: action,
@@ -69,64 +69,17 @@ func (s *HealingService) Remediate(ctx context.Context, event *domain.AnomalyEve
 		TargetName: event.Resource,
 		Namespace:  event.Namespace,
 		Status:     domain.RemediationPending,
-		ExecutedAt: now,
+		ExecutedAt: time.Now().UTC(),
 	}
-
 	if err := s.repo.SaveRemediation(ctx, rlog); err != nil {
 		return fmt.Errorf("save remediation: %w", err)
 	}
-
-	// Notify-only actions don't need K8s calls.
-	if action == domain.ActionNotify || !autoExecute {
-		rlog.Status = domain.RemediationSuccess
-		completed := time.Now().UTC()
-		rlog.CompletedAt = &completed
-		_ = s.repo.UpdateRemediation(ctx, rlog)
-		if s.publisher != nil {
-			_ = s.publisher.PublishRemediation(ctx, rlog)
-		}
-		return nil
-	}
-
-	// Execute healing action asynchronously so we don't block the consumer.
-	go func() {
-		bgCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-
-		rlog.Status = domain.RemediationExecuting
-		_ = s.repo.UpdateRemediation(bgCtx, rlog)
-
-		ha := ports.HealingAction{
-			Type:       action,
-			ClusterID:  event.ClusterID,
-			Namespace:  event.Namespace,
-			TargetKind: rlog.TargetKind,
-			TargetName: event.Resource,
-		}
-
-		err := s.healer.Execute(bgCtx, ha)
-		completed := time.Now().UTC()
-		rlog.CompletedAt = &completed
-		if err != nil {
-			rlog.Status = domain.RemediationFailed
-			rlog.ErrorMsg = err.Error()
-			log.Printf("[healing] action=%s target=%s/%s error=%v", action, event.Namespace, event.Resource, err)
-		} else {
-			rlog.Status = domain.RemediationSuccess
-			log.Printf("[healing] action=%s target=%s/%s success", action, event.Namespace, event.Resource)
-		}
-		_ = s.repo.UpdateRemediation(bgCtx, rlog)
-		if s.publisher != nil {
-			_ = s.publisher.PublishRemediation(bgCtx, rlog)
-		}
-	}()
-
+	s.handOff(ctx, event, rlog)
 	return nil
 }
 
-// Retry re-executes a previously failed remediation as a new attempt. It
-// creates a fresh RemediationLog rather than mutating the original, so the
-// original failure stays in the audit history instead of being overwritten.
+// Retry hands a failed hand-off's anomaly over again, as a new log, so the
+// failure stays in the history.
 func (s *HealingService) Retry(ctx context.Context, id string) (*domain.RemediationLog, error) {
 	original, err := s.repo.GetRemediation(ctx, id)
 	if err != nil {
@@ -135,11 +88,13 @@ func (s *HealingService) Retry(ctx context.Context, id string) (*domain.Remediat
 	if original.Status != domain.RemediationFailed {
 		return nil, fmt.Errorf("%w: remediation %s is %s", ErrRemediationNotRetryable, id, original.Status)
 	}
-	if s.healer == nil {
-		return nil, ErrHealerUnavailable
+	if s.runs == nil {
+		return nil, ErrAgentRuntimeUnavailable
 	}
-
-	now := time.Now().UTC()
+	event, err := s.repo.GetEvent(ctx, original.AnomalyID)
+	if err != nil || event == nil {
+		return nil, fmt.Errorf("%w: anomaly %s of remediation %s", ErrRemediationNotFound, original.AnomalyID, id)
+	}
 	rlog := &domain.RemediationLog{
 		ID:         uuid.New().String(),
 		AnomalyID:  original.AnomalyID,
@@ -148,47 +103,44 @@ func (s *HealingService) Retry(ctx context.Context, id string) (*domain.Remediat
 		TargetKind: original.TargetKind,
 		TargetName: original.TargetName,
 		Namespace:  original.Namespace,
-		Status:     domain.RemediationExecuting,
-		ExecutedAt: now,
+		Status:     domain.RemediationPending,
+		ExecutedAt: time.Now().UTC(),
+		Note:       "retry of " + id,
 	}
 	if err := s.repo.SaveRemediation(ctx, rlog); err != nil {
 		return nil, fmt.Errorf("save retry remediation: %w", err)
 	}
+	s.handOff(ctx, event, rlog)
+	return rlog, nil
+}
 
-	// Snapshot to return to the caller: the goroutine below mutates rlog's
-	// fields concurrently, so the caller must not read that same pointer.
-	result := *rlog
-
-	go func() {
-		bgCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-
-		ha := ports.HealingAction{
-			Type:       rlog.ActionType,
-			ClusterID:  rlog.ClusterID,
-			Namespace:  rlog.Namespace,
-			TargetKind: rlog.TargetKind,
-			TargetName: rlog.TargetName,
+func (s *HealingService) handOff(ctx context.Context, event *domain.AnomalyEvent, rlog *domain.RemediationLog) {
+	switch {
+	case s.runs == nil:
+		rlog.Status, rlog.Note = domain.RemediationSkipped, "agent-runtime is not configured"
+	default:
+		res, err := s.runs.Investigate(ctx, event, rlog.ActionType)
+		switch {
+		case err != nil:
+			rlog.Status, rlog.ErrorMsg = domain.RemediationFailed, err.Error()
+		case res.Status == "started":
+			rlog.Status, rlog.RunID, rlog.TenantID = domain.RemediationHandedOff, res.RunID, res.TenantID
+		default:
+			rlog.Status, rlog.TenantID = domain.RemediationSkipped, res.TenantID
+			rlog.Note = res.Status
+			if res.Reason != "" {
+				rlog.Note += ": " + res.Reason
+			}
 		}
-
-		err := s.healer.Execute(bgCtx, ha)
-		completed := time.Now().UTC()
-		rlog.CompletedAt = &completed
-		if err != nil {
-			rlog.Status = domain.RemediationFailed
-			rlog.ErrorMsg = err.Error()
-			log.Printf("[healing] retry of=%s action=%s target=%s/%s error=%v", id, rlog.ActionType, rlog.Namespace, rlog.TargetName, err)
-		} else {
-			rlog.Status = domain.RemediationSuccess
-			log.Printf("[healing] retry of=%s action=%s target=%s/%s success", id, rlog.ActionType, rlog.Namespace, rlog.TargetName)
-		}
-		_ = s.repo.UpdateRemediation(bgCtx, rlog)
-		if s.publisher != nil {
-			_ = s.publisher.PublishRemediation(bgCtx, rlog)
-		}
-	}()
-
-	return &result, nil
+	}
+	done := time.Now().UTC()
+	rlog.CompletedAt = &done
+	log.Printf("[handoff] anomaly=%s status=%s run=%s note=%q err=%q", event.ID, rlog.Status, rlog.RunID, rlog.Note, rlog.ErrorMsg)
+	persist := context.WithoutCancel(ctx)
+	_ = s.repo.UpdateRemediation(persist, rlog)
+	if s.publisher != nil {
+		_ = s.publisher.PublishRemediation(persist, rlog)
+	}
 }
 
 func targetKind(action domain.ActionType) string {
