@@ -1,11 +1,12 @@
 apiVersion: v2
 name: cloudrunner
-description: Tantilium CloudRunner core platform - the API, authentication and the Kubernetes controllers.
+description: >-
+  Tantilium CloudRunner core platform - the API, authentication and the
+  Kubernetes controllers.
 type: application
-# Chart and app versions are set by release-please; keep them in step.
-version: 0.1.0
-appVersion: "0.1.0"
-kubeVersion: ">=1.27.0-0"
+version: 0.1.1
+appVersion: 0.1.1
+kubeVersion: '>=1.27.0-0'
 home: https://github.com/tantiliumlabs/cloudrunner
 sources:
   - https://github.com/tantiliumlabs/cloudrunner
