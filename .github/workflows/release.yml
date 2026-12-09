@@ -20,7 +20,7 @@ jobs:
       version: ${{ steps.rp.outputs.version }}
     steps:
       - id: rp
-        uses: googleapis/release-please-action@v4
+        uses: googleapis/release-please-action@v5
         with:
           # A release created with GITHUB_TOKEN doesn't trigger other
           # workflows; use a token that can (see CONTRIBUTING, Releases).
