@@ -12,14 +12,10 @@ updates:
         patterns: ['*']
   - package-ecosystem: gomod
     directories:
-      - /agents/action-agent-srv
       - /agents/agent-runtime
-      - /agents/analysis-agent-srv
       - /agents/app-advisor-srv
-      - /agents/feedback-agent-srv
       - /agents/kubeopera-ai
       - /agents/observability-agent-srv
-      - /agents/recommendation-agent-srv
       - /controllers/advisor-controller
       - /controllers/app-controller
       - /controllers/host-cluster-controller

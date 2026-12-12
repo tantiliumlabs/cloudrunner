@@ -39,51 +39,41 @@ sync_package_as() {
 
 # pkg/authmiddleware/auth.go
 sync_package "pkg/authmiddleware/auth.go" \
-  "agents/action-agent-srv/internal/adapters/http/middleware/auth.go" \
   "services/nodes-manager/internal/adapters/http/middleware/auth.go" \
   "agents/agent-runtime/internal/adapters/http/middleware/auth.go" \
   "agents/app-advisor-srv/internal/adapters/http/middleware/auth.go" \
   "services/predictive-scaler/internal/adapters/http/middleware/auth.go" \
   "agents/kubeopera-ai/internal/adapters/http/middleware/auth.go" \
-  "agents/analysis-agent-srv/internal/adapters/http/middleware/auth.go" \
   "agents/observability-agent-srv/internal/adapters/http/middleware/auth.go" \
   "services/rca-engine/internal/adapters/http/middleware/auth.go" \
-  "agents/recommendation-agent-srv/internal/adapters/http/middleware/auth.go" \
   "services/tracing-gateway/internal/adapters/http/middleware/auth.go"
 
 # pkg/authmiddleware/jwks.go (JWKS verification of EdDSA access tokens), next to auth.go
 sync_package "pkg/authmiddleware/jwks.go" \
-  "agents/action-agent-srv/internal/adapters/http/middleware/jwks.go" \
   "services/nodes-manager/internal/adapters/http/middleware/jwks.go" \
   "agents/agent-runtime/internal/adapters/http/middleware/jwks.go" \
   "agents/app-advisor-srv/internal/adapters/http/middleware/jwks.go" \
   "services/predictive-scaler/internal/adapters/http/middleware/jwks.go" \
   "agents/kubeopera-ai/internal/adapters/http/middleware/jwks.go" \
-  "agents/analysis-agent-srv/internal/adapters/http/middleware/jwks.go" \
   "agents/observability-agent-srv/internal/adapters/http/middleware/jwks.go" \
   "services/rca-engine/internal/adapters/http/middleware/jwks.go" \
-  "agents/recommendation-agent-srv/internal/adapters/http/middleware/jwks.go" \
   "services/tracing-gateway/internal/adapters/http/middleware/jwks.go"
 
 # pkg/httpmetrics/metrics.go (KUB-39)
 sync_package "pkg/httpmetrics/metrics.go" \
-  "agents/action-agent-srv/internal/adapters/http/httpmetrics/metrics.go" \
   "agents/agent-runtime/internal/adapters/http/httpmetrics/metrics.go" \
-  "agents/analysis-agent-srv/internal/adapters/http/httpmetrics/metrics.go" \
   "services/anomaly-detector/internal/adapters/http/httpmetrics/metrics.go" \
   "services/apm-gateway/internal/adapters/http/httpmetrics/metrics.go" \
   "agents/app-advisor-srv/internal/adapters/http/httpmetrics/metrics.go" \
   "services/auth-service/internal/adapters/http/httpmetrics/metrics.go" \
   "services/cache-service/internal/adapters/http/httpmetrics/metrics.go" \
   "services/cicd-gateway/internal/adapters/http/httpmetrics/metrics.go" \
-  "agents/feedback-agent-srv/internal/adapters/http/httpmetrics/metrics.go" \
   "services/incident-manager/internal/adapters/http/httpmetrics/metrics.go" \
   "agents/kubeopera-ai/internal/adapters/http/httpmetrics/metrics.go" \
   "services/log-gateway/internal/adapters/http/httpmetrics/metrics.go" \
   "agents/observability-agent-srv/internal/adapters/http/httpmetrics/metrics.go" \
   "services/predictive-scaler/internal/adapters/http/httpmetrics/metrics.go" \
   "services/rca-engine/internal/adapters/http/httpmetrics/metrics.go" \
-  "agents/recommendation-agent-srv/internal/adapters/http/httpmetrics/metrics.go" \
   "services/security-api/internal/adapters/http/httpmetrics/metrics.go" \
   "services/security-collector/internal/adapters/http/httpmetrics/metrics.go" \
   "services/security-cron/internal/adapters/http/httpmetrics/metrics.go" \
@@ -148,7 +138,6 @@ sync_dir "pkg/llm" \
   "services/rca-engine/internal/llm" \
   "services/incident-manager/internal/llm" \
   "agents/kubeopera-ai/internal/llm" \
-  "agents/recommendation-agent-srv/internal/llm" \
   "agents/app-advisor-srv/internal/llm"
 
 # pkg/authmiddleware/jwks.go for services with their own JWT verifier
