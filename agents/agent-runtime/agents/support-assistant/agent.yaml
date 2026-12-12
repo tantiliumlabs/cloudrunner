@@ -1,0 +1,33 @@
+id: support-assistant
+version: 1.0.0
+name: Support Assistant
+purpose: "Helps customers with support, billing and onboarding in the support chat."
+owner: Customer success
+kind: llm-agent
+status: draft
+# Runs inside the web app (app/api/ai/support-chat) until phase 2 moves it
+# onto the Model Gateway; its prompt and tools live there for now.
+runtime: kubeopera-web
+interface: chat
+aliases: [support-chat]
+scope: [tenant]
+autonomy: observe
+model:
+  tier: standard
+  needs: [tool-use]
+limits:
+  max_iterations: 5
+tools:
+  - {name: get_customer_cloudspace_status, access: read}
+  - {name: search_platform_knowledge_base, access: read}
+  - {name: get_active_platform_incidents, access: read}
+  - {name: list_my_tickets, access: read}
+  - {name: get_onboarding_checklist, access: read}
+  - {name: get_pricing_and_plans, access: read}
+  - {name: get_current_plan_usage, access: read}
+  - {name: create_support_ticket, access: side-effect}
+  - {name: request_plan_upgrade, access: side-effect}
+  - {name: escalate_to_human, access: side-effect}
+delegates_to: []
+evals:
+  min_score: 0.8

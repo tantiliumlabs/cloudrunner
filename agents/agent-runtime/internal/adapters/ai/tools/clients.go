@@ -37,7 +37,7 @@ type ServiceURLs struct {
 	// key is sent, matching those services' fail-open-when-unset behavior.
 	CicdGatewayKey string
 	// KubeOperaInternalKey authenticates kubeopera-api's /internal/v1
-	// routes (the deployment restart behind rollback_deployment).
+	// routes (deployment revisions, rollbacks and restarts).
 	KubeOperaInternalKey string
 
 	// tokenIssuer mints short-lived JWTs for the downstream services that

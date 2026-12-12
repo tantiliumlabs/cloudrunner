@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 )
@@ -17,6 +18,10 @@ type LoopConfig struct {
 	MaxIterations   int // model calls; default 10
 	ToolConcurrency int // parallel tool calls per turn; default 4
 	MaxToolOutput   int // bytes of tool output passed back; default 60,000
+	// OnSuspicious is told when a tool's output looks written to steer the
+	// model (see InjectionSigns), before the model sees it. It may be called
+	// from several goroutines.
+	OnSuspicious func(tool string, signs []string)
 }
 
 func (c LoopConfig) withDefaults() LoopConfig {
@@ -53,7 +58,7 @@ func (r *LoopResult) Text() string {
 // RunLoop calls m, runs the tools it asks for, sends the results back and
 // repeats until the model stops asking for tools. req.Tools is replaced by the
 // specs of tools. Tool calls within one turn run in parallel; their results
-// are returned in call order.
+// are returned in call order, marked as untrusted data (see UntrustedRule).
 func RunLoop(ctx context.Context, m Model, req Request, tools []Tool, cfg LoopConfig, onEvent func(Event)) (*LoopResult, error) {
 	cfg = cfg.withDefaults()
 	byName := make(map[string]Tool, len(tools))
@@ -61,6 +66,9 @@ func RunLoop(ctx context.Context, m Model, req Request, tools []Tool, cfg LoopCo
 		byName[t.Spec().Name] = t
 	}
 	req.Tools = Specs(tools)
+	if len(tools) > 0 {
+		req.System = strings.TrimLeft(req.System+"\n\n"+UntrustedRule, "\n")
+	}
 	req.Messages = append([]Message(nil), req.Messages...)
 	res := &LoopResult{}
 
@@ -105,7 +113,13 @@ func runTools(ctx context.Context, byName map[string]Tool, calls []ToolCall, cfg
 			if len(out.Content) > cfg.MaxToolOutput {
 				out.Content = strings.ToValidUTF8(out.Content[:cfg.MaxToolOutput], "") + "\n[output truncated]"
 			}
-			parts[i] = Part{Kind: PartToolResult, ToolResult: &ToolResult{CallID: c.ID, Content: out.Content, IsError: out.IsError}}
+			if signs := InjectionSigns(out.Content); len(signs) > 0 {
+				slog.Warn("tool output looks written to steer the model", "tool", c.Name, "signs", signs)
+				if cfg.OnSuspicious != nil {
+					cfg.OnSuspicious(c.Name, signs)
+				}
+			}
+			parts[i] = Part{Kind: PartToolResult, ToolResult: &ToolResult{CallID: c.ID, Content: Untrusted(c.Name, out.Content), IsError: out.IsError}}
 		}(i, c)
 	}
 	wg.Wait()

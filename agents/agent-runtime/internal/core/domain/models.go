@@ -6,16 +6,18 @@ import (
 	"github.com/uptrace/bun"
 )
 
+// AgentType is an agent's ID, as its agents/<id>/agent.yaml sets it.
 type AgentType string
 
+// The agents the code refers to by name. Every agent is defined in agents/.
 const (
-	AgentTypeSRE             AgentType = "sre_orchestrator"
-	AgentTypeSecurity        AgentType = "security_auditor"
-	AgentTypeCost            AgentType = "cost_optimizer"
-	AgentTypeIncident        AgentType = "incident_responder"
-	AgentTypeNodeOps         AgentType = "node_ops"
-	AgentTypeLoadTestAnalyst AgentType = "load_test_analyst"
-	AgentTypeAppAdvisor      AgentType = "app_advisor"
+	AgentTypeSRE             AgentType = "sre-orchestrator"
+	AgentTypeSecurity        AgentType = "security-auditor"
+	AgentTypeCost            AgentType = "cost-optimizer"
+	AgentTypeIncident        AgentType = "incident-responder"
+	AgentTypeNodeOps         AgentType = "node-operations"
+	AgentTypeLoadTestAnalyst AgentType = "load-test-analyst"
+	AgentTypeAppAdvisor      AgentType = "app-advisor"
 )
 
 type RunStatus string
@@ -71,6 +73,7 @@ type AgentMessage struct {
 	RunID         string    `bun:"run_id" json:"run_id"`
 	Role          string    `bun:"role" json:"role"`
 	Content       string    `bun:"content" json:"content"`
+	Attempt       int       `bun:"attempt" json:"attempt"`
 	CreatedAt     time.Time `bun:"created_at" json:"created_at"`
 }
 
@@ -82,6 +85,8 @@ type AgentToolCall struct {
 	Input         string    `bun:"input" json:"input"`
 	Output        string    `bun:"output" json:"output"`
 	DurationMs    int64     `bun:"duration_ms" json:"duration_ms"`
+	IsError       bool      `bun:"is_error" json:"is_error"`
+	Attempt       int       `bun:"attempt" json:"attempt"`
 	CreatedAt     time.Time `bun:"created_at" json:"created_at"`
 }
 

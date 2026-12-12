@@ -75,6 +75,8 @@ func (h *Handler) RegisterRoutes(r chi.Router, jwtAuth *authMiddleware.JWTAuth) 
 		h.registerNodeManagementRoutes(r)
 		// Super admin Karpenter management, per cluster.
 		h.registerKarpenterRoutes(r)
+		// Capacity facts for Plimsoll, the capacity agent.
+		h.registerCapacityRoutes(r)
 	})
 }
 

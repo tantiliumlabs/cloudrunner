@@ -48,6 +48,7 @@ const dbSchema = "agents"
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	evalResults := scriptedEvals(ctx)
 
 	dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	if dbURL == "" {
@@ -147,8 +148,9 @@ func main() {
 
 	// The policy gate (AG-4) decides every agent tool call. The policy is code:
 	// AGENT_POLICY_FILE names a JSON document (a GitOps-managed ConfigMap);
-	// without it the embedded default applies, where SRE, incident and node
-	// agents may propose changes and every change needs a person's approval.
+	// without it the embedded default applies, where every change needs a
+	// person's approval. Each agent's autonomy comes from its agent.yaml unless
+	// the policy document sets it.
 	agentPolicy := policy.Default()
 	if path := strings.TrimSpace(os.Getenv("AGENT_POLICY_FILE")); path != "" {
 		raw, err := os.ReadFile(path)
@@ -162,6 +164,7 @@ func main() {
 		}
 		slog.Info("agent policy loaded", "path", path, "rules", len(agentPolicy.Rules))
 	}
+	agentPolicy = agents.Policy(agentPolicy)
 	if os.Getenv("AGENT_WRITE_TOOLS") != "" {
 		slog.Warn("AGENT_WRITE_TOOLS is no longer used: the agent policy and approvals decide what agents may change")
 	}
@@ -194,6 +197,7 @@ func main() {
 	}
 	approvalGate := gate.New(agentPolicy, pgRepo.NewApprovalRepository(db), builtinTools, tools.Planners(urls))
 	streamingRunner := aiRunner.NewStreamingRunnerWithTools(gateway, catalogue, repo, aiCredClient, approvalGate)
+	publishToRegistry(ctx, evalResults, gateway, prices, builtinTools)
 
 	// Runs execute from a durable queue in Postgres: stored and queued in one
 	// transaction, retried after transient failures, and picked up by another

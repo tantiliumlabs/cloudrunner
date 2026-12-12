@@ -1,0 +1,35 @@
+id: incident-responder
+version: 1.0.0
+name: Incident Responder
+purpose: "Triages open incidents, finds the cause and recommends the fix."
+owner: Platform SRE
+kind: llm-agent
+status: draft
+runtime: agent-core
+interface: run
+aliases: [incident_responder]
+scope: [tenant, platform]
+autonomy: propose
+model:
+  tier: standard
+  needs: [tool-use, long-context]
+limits:
+  max_iterations: 15
+tools:
+  - {name: get_incidents, access: read}
+  - {name: get_anomaly_events, access: read}
+  - {name: get_cluster_health, access: read}
+  - {name: get_pod_metrics, access: read}
+  - {name: get_node_metrics, access: read}
+  - {name: execute_runbook, access: change}
+  - {name: get_runbook_execution, access: read}
+  - {name: generate_post_incident_report, access: read}
+  - {name: drain_node_action, access: change}
+  - {name: get_deployment_revisions, access: read}
+  - {name: rollback_deployment, access: change}
+  - {name: restart_deployment, access: change}
+delegates_to: []
+evals:
+  min_score: 0.8
+ui:
+  example: "Triage my open incidents and tell me what to fix first."

@@ -124,3 +124,38 @@ func TestControlPlaneEgressRendersWithQuota(t *testing.T) {
 		t.Fatal("adding a quota must not drop the control-plane egress rule")
 	}
 }
+
+// The ingress controller runs on the host network, so its traffic comes from
+// node addresses and only an ipBlock rule lets it in.
+func TestNodeRangesMayReachTenantApps(t *testing.T) {
+	saved := AllowedIngressCIDRs
+	defer func() { AllowedIngressCIDRs = saved }()
+	if Revision() != ValuesRevision {
+		t.Fatal("without node ranges, existing vClusters must not be upgraded")
+	}
+	AllowedIngressCIDRs = []string{"10.2.11.0/24"}
+	ingress := networkPolicy(t, DefaultValues("1", "2Gi"))["workload"].(map[string]interface{})["ingress"].([]interface{})
+	last := ingress[len(ingress)-1].(map[string]interface{})["from"].([]interface{})[0].(map[string]interface{})
+	block, _ := last["ipBlock"].(map[string]interface{})
+	if len(ingress) != 3 || block["cidr"] != "10.2.11.0/24" {
+		t.Fatalf("want the two namespaces and the node range, got %v", ingress)
+	}
+	if Revision() == ValuesRevision {
+		t.Fatal("adding a node range must upgrade existing vClusters")
+	}
+}
+
+func TestParseCIDRs(t *testing.T) {
+	got, err := ParseCIDRs(" 10.2.11.0/24, 10.2.12.9/24 ,")
+	if err != nil || len(got) != 2 || got[1] != "10.2.12.0/24" {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	if got, err := ParseCIDRs(""); err != nil || got != nil {
+		t.Fatalf("empty: %v, %v", got, err)
+	}
+	for _, bad := range []string{"0.0.0.0/0", "::/0", "10.2.11.5", "nodes"} {
+		if _, err := ParseCIDRs(bad); err == nil {
+			t.Errorf("%q must be refused", bad)
+		}
+	}
+}

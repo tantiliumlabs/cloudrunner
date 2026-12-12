@@ -72,7 +72,7 @@ func TestJWTAuth_ValidToken_PassesThrough(t *testing.T) {
 		"exp":     time.Now().Add(time.Hour).Unix(),
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/troubleshoot", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/analyze/health", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	recorder := httptest.NewRecorder()
 

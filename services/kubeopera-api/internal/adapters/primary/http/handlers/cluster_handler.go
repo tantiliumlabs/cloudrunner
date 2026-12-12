@@ -507,6 +507,10 @@ type internalCluster struct {
 	// ClusterUID is the kube-system namespace UID of a self-registered
 	// cluster -- how workflow-manager recognises the host it runs in.
 	ClusterUID string `json:"cluster_uid,omitempty"`
+	// TenantID owns a workload cluster; IsTKS marks Tantilium's own host
+	// clusters. nodes-manager needs both to scope capacity changes.
+	TenantID string `json:"tenant_id,omitempty"`
+	IsTKS    bool   `json:"is_tks"`
 }
 
 // ListInternal serves /internal/v1/clusters (InternalAPIKey) --
@@ -522,7 +526,8 @@ func (h *ClusterHandler) ListInternal(w http.ResponseWriter, r *http.Request) {
 	out := make([]internalCluster, 0, len(clusters))
 	for _, c := range clusters {
 		out = append(out, internalCluster{ID: c.ID, Name: c.Name, Provider: c.Provider, Region: c.Region,
-			IsHost: c.IsHost, Status: c.Status, KubeconfigSecret: c.KubeconfigSecret, ClusterUID: c.ClusterUID})
+			IsHost: c.IsHost, Status: c.Status, KubeconfigSecret: c.KubeconfigSecret, ClusterUID: c.ClusterUID,
+			TenantID: c.TenantID, IsTKS: c.IsTKS})
 	}
 	render.JSON(w, r, map[string]interface{}{"clusters": out})
 }

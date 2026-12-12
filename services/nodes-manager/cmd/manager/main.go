@@ -20,6 +20,7 @@ import (
 	"github.com/uptrace/bun/dialect/pgdialect"
 	"github.com/uptrace/bun/driver/pgdriver"
 	"go.uber.org/zap"
+	"k8s.io/client-go/kubernetes"
 
 	k8sadapter "github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapter/kubernetes"
 	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/http/handler"
@@ -34,6 +35,7 @@ import (
 	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/domain/entity"
 	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/domain/port"
 	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/infrastructure/config"
+	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/infrastructure/leader"
 	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/infrastructure/logger"
 	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/usecase"
 )
@@ -137,6 +139,12 @@ func main() {
 		zapLogger.Info("auto-uncordon reconciler enabled", zap.Duration("grace_period", gracePeriod))
 	}
 
+	// Context + graceful shutdown
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	elector := electLeader(ctx, k8sClient, zapLogger)
+
 	// HTTP server
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -156,7 +164,7 @@ func main() {
 
 	h := handler.NewHandler(nodeRepo, eventRepo, decisionRepo, zapLogger)
 	if k8sClient != nil {
-		if nm := buildNodeManagement(k8sClient, db, dbReady.Load, cfg.CloudAWS.Region, zapLogger); nm != nil {
+		if nm := buildNodeManagement(k8sClient, db, dbReady.Load, cfg.CloudAWS.Region, elector, zapLogger); nm != nil {
 			h.WithNodeManagement(nm)
 		}
 	}
@@ -169,10 +177,6 @@ func main() {
 		WriteTimeout: 15 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
-
-	// Context + graceful shutdown
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
@@ -197,6 +201,9 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				if !elector.Leading() {
+					continue
+				}
 				runManagementCycle(ctx, cfg, dbReady.Load(), nodeRepo, nodeAdapter, mqPublisher, reconcileCordonUC, zapLogger)
 			}
 		}
@@ -308,7 +315,7 @@ func runMigrations(sqldb *sql.DB) error {
 // buildNodeManagement wires the super admin node routes: the cluster
 // registry (host plus clusters registered in kubeopera-api), node group
 // providers per cloud, the drain service and the action log.
-func buildNodeManagement(k8sClient *k8sadapter.Client, db *bun.DB, dbReady func() bool, awsRegion string, log *zap.Logger) *handler.NodeManagement {
+func buildNodeManagement(k8sClient *k8sadapter.Client, db *bun.DB, dbReady func() bool, awsRegion string, elector *leader.Elector, log *zap.Logger) *handler.NodeManagement {
 	reg, err := clusters.NewRegistry(k8sClient.RESTConfig(),
 		os.Getenv("KUBEOPERA_API_BASE_URL"), os.Getenv("KUBEOPERA_API_INTERNAL_KEY"),
 		envOr("CLUSTER_SECRETS_NAMESPACE", "kubeopera-system"), log)
@@ -341,7 +348,7 @@ func buildNodeManagement(k8sClient *k8sadapter.Client, db *bun.DB, dbReady func(
 		WithStore(postgres.NewNodeDrainRepository(db, dbReady)).
 		WithSelf(self)
 
-	autopilot := startAutopilot(reg, groups, actions, self, log)
+	autopilot := startAutopilot(reg, groups, actions, self, elector, log)
 	// Close drains a restart cut off, once the database is reachable.
 	go func() {
 		for {
@@ -370,7 +377,7 @@ func buildNodeManagement(k8sClient *k8sadapter.Client, db *bun.DB, dbReady func(
 // AUTOPILOT_ENABLED=false turns all off; AUTOPILOT_EVACUATE_ENABLED /
 // AUTOPILOT_REPAIR_ENABLED / AUTOPILOT_RELIEF_ENABLED turn off one.
 // Returns nil when it is off.
-func startAutopilot(reg *clusters.Registry, groups *usecase.NodeGroupService, actions port.ActionLog, self usecase.SelfPod, log *zap.Logger) *usecase.Autopilot {
+func startAutopilot(reg *clusters.Registry, groups *usecase.NodeGroupService, actions port.ActionLog, self usecase.SelfPod, elector *leader.Elector, log *zap.Logger) *usecase.Autopilot {
 	if !envBool("AUTOPILOT_ENABLED", true) {
 		log.Info("autopilot disabled (AUTOPILOT_ENABLED=false)")
 		return nil
@@ -393,6 +400,9 @@ func startAutopilot(reg *clusters.Registry, groups *usecase.NodeGroupService, ac
 		t := time.NewTicker(interval)
 		defer t.Stop()
 		for range t.C {
+			if !elector.Leading() {
+				continue
+			}
 			c, ok := reg.Get("host")
 			if !ok {
 				continue
@@ -419,6 +429,27 @@ func startAutopilot(reg *clusters.Registry, groups *usecase.NodeGroupService, ac
 		zap.Bool("repair", s.RepairEnabled), zap.Duration("repair_after", s.RepairAfter), zap.Bool("defer_to_karpenter", s.DeferToKarpenter),
 		zap.Bool("relief", s.ReliefEnabled), zap.Float64("memory_high", s.MemoryHigh), zap.Duration("interval", interval))
 	return ap
+}
+
+// electLeader returns the elector the background loops ask before each pass.
+// LEADER_ELECTION=true turns election on; it needs access to Leases in this
+// namespace. Off by default, for one replica.
+//
+// Running two replicas also needs drains that know which replica runs them:
+// today a starting replica marks every running drain interrupted.
+func electLeader(ctx context.Context, k8sClient *k8sadapter.Client, log *zap.Logger) *leader.Elector {
+	if !envBool("LEADER_ELECTION", false) {
+		return leader.Always()
+	}
+	ns, id := os.Getenv("POD_NAMESPACE"), os.Getenv("POD_NAME")
+	if k8sClient == nil || ns == "" || id == "" {
+		log.Fatal("LEADER_ELECTION=true needs Kubernetes access, POD_NAMESPACE and POD_NAME")
+	}
+	kube, err := kubernetes.NewForConfig(k8sClient.RESTConfig())
+	if err != nil {
+		log.Fatal("leader election: Kubernetes client", zap.Error(err))
+	}
+	return leader.Start(ctx, kube, leader.Config{Namespace: ns, Name: "nodes-manager", Identity: id}, log)
 }
 
 func envBool(key string, def bool) bool {

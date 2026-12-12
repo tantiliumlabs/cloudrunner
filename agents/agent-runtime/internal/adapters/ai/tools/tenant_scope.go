@@ -21,11 +21,13 @@ package tools
 //     get_runbook_execution, generate_post_incident_report, get_node_claims
 //     by pool_name, get_spot_market by region, get_load_test_analysis, the
 //     app-advisor tools by app_id), or a destructive host-wide action
-//     (drain_node_action can target any node on the shared host cluster).
+//     (drain_node_action can target any node on the shared host cluster,
+//     and restart_deployment only reaches deployments on it).
 var NamespaceParamTools = map[string]bool{
-	"get_optimization_report": true,
-	"get_pod_metrics":         true,
-	"rollback_deployment":     true,
+	"get_optimization_report":  true,
+	"get_pod_metrics":          true,
+	"get_deployment_revisions": true,
+	"rollback_deployment":      true,
 }
 
 var ClusterIDParamTools = map[string]bool{

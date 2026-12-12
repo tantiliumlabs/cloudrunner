@@ -28,7 +28,7 @@ const (
 func NewServer(version string, catalogue []llm.Tool) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "tantilium-platform-tools", Version: version}, nil)
 	for _, t := range catalogue {
-		if t.Effect() != llm.EffectReadOnly || tools.IsWriteTool(t.Spec().Name) {
+		if t.Effect() != llm.EffectReadOnly || tools.IsWriteTool(t.Spec().Name) || tools.AgentOnlyTools[t.Spec().Name] {
 			continue
 		}
 		s.AddTool(mcpTool(t), handler(t))

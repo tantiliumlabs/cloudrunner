@@ -3,8 +3,10 @@ package helm
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"helm.sh/helm/v4/pkg/action"
@@ -158,6 +160,44 @@ const ValuesRevision = "6"
 // TENANT_INGRESS_NAMESPACES in main.
 var AllowedIngressNamespaces = []string{"ingress-nginx", "monitoring"}
 
+// AllowedIngressCIDRs are extra source ranges that may reach a tenant's
+// workloads. The ingress controller runs on the host network, so its traffic
+// arrives from a node's address and the ingress-nginx namespace rule above
+// never matches it; without the node range here, a tenant app answers only
+// while its pod happens to be on an ingress node. Tenant pods can't use a node
+// address themselves: the baseline pod security level on every vCluster
+// namespace refuses host networking. Set from TENANT_INGRESS_CIDRS in main.
+var AllowedIngressCIDRs []string
+
+// Revision is ValuesRevision plus the settings that change DefaultValues, so
+// changing one upgrades existing vClusters.
+func Revision() string {
+	if len(AllowedIngressCIDRs) == 0 {
+		return ValuesRevision
+	}
+	return ValuesRevision + ";ingress=" + strings.Join(AllowedIngressCIDRs, ",")
+}
+
+// ParseCIDRs reads a comma-separated list of ranges. It refuses one that isn't
+// a range, and 0.0.0.0/0 or ::/0, which would switch tenant isolation off.
+func ParseCIDRs(list string) ([]string, error) {
+	var out []string
+	for _, v := range strings.Split(list, ",") {
+		if v = strings.TrimSpace(v); v == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(v)
+		if err != nil {
+			return nil, err
+		}
+		if p.Bits() == 0 {
+			return nil, fmt.Errorf("%s would let anyone reach tenant apps", v)
+		}
+		out = append(out, p.Masked().String())
+	}
+	return out, nil
+}
+
 // BlockedEgressRanges are the destinations tenant workloads can't reach even
 // though egress to the public internet is open: the chart's private ranges,
 // so a tenant can't reach other tenants' pods, the platform's databases or the
@@ -209,8 +249,8 @@ func metricsServerEgress() map[string]interface{} {
 }
 
 // networkPolicyValues turns on vCluster's NetworkPolicies. Workloads then
-// accept traffic only from their own vCluster, its control plane and
-// AllowedIngressNamespaces, and send it anywhere public except
+// accept traffic only from their own vCluster, its control plane,
+// AllowedIngressNamespaces and AllowedIngressCIDRs, and send it anywhere public except
 // BlockedEgressRanges.
 func networkPolicyValues() map[string]interface{} {
 	ingress := make([]interface{}, 0, len(AllowedIngressNamespaces))
@@ -220,6 +260,13 @@ func networkPolicyValues() map[string]interface{} {
 				"namespaceSelector": map[string]interface{}{
 					"matchLabels": map[string]interface{}{"kubernetes.io/metadata.name": ns},
 				},
+			}},
+		})
+	}
+	for _, cidr := range AllowedIngressCIDRs {
+		ingress = append(ingress, map[string]interface{}{
+			"from": []interface{}{map[string]interface{}{
+				"ipBlock": map[string]interface{}{"cidr": cidr},
 			}},
 		})
 	}

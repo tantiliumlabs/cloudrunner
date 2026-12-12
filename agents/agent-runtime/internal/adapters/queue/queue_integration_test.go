@@ -364,3 +364,25 @@ func TestUsageReportsAndBudget(t *testing.T) {
 		t.Fatalf("platform has no cap: %v", err)
 	}
 }
+
+func TestRunHistoryIsStored(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if err := e.runs.CreateRun(ctx, &domain.AgentRun{ID: "h1", AgentType: domain.AgentTypeSRE, Prompt: "p", Status: domain.RunStatusRunning, StartedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.runs.SaveMessages(ctx, []*domain.AgentMessage{
+		{ID: "m1", RunID: "h1", Role: domain.MessageThinking, Content: "hmm", Attempt: 2, CreatedAt: now},
+		{ID: "m2", RunID: "h1", Role: domain.MessageAssistant, Content: "answer", Attempt: 2, CreatedAt: now.Add(time.Microsecond)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.runs.SaveToolCall(ctx, &domain.AgentToolCall{ID: "c1", RunID: "h1", ToolName: "get_pods", IsError: true, Attempt: 2, CreatedAt: now.Add(time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	steps, err := services.NewRunService(e.runs, nil, nil).History(ctx, "h1", "")
+	if err != nil || len(steps) != 3 || steps[0].Content != "hmm" || steps[1].Content != "answer" || !steps[2].IsError || steps[2].Attempt != 2 {
+		t.Fatalf("%+v %v", steps, err)
+	}
+}

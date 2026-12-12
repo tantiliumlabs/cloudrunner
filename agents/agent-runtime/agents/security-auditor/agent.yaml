@@ -1,0 +1,27 @@
+id: security-auditor
+version: 1.0.0
+name: Security Auditor
+purpose: "Reviews your security posture and ranks what to fix first."
+owner: Security
+kind: llm-agent
+status: draft
+runtime: agent-core
+interface: run
+aliases: [security_auditor]
+scope: [tenant, platform]
+autonomy: observe
+model:
+  tier: fast
+  needs: [tool-use]
+limits:
+  max_iterations: 10
+tools:
+  - {name: get_security_posture, access: read}
+  - {name: get_cluster_list, access: read}
+  - {name: get_anomaly_events, access: read}
+  - {name: get_incidents, access: read}
+delegates_to: []
+evals:
+  min_score: 0.8
+ui:
+  example: "What are my most serious security issues?"

@@ -121,6 +121,9 @@ type NodeClaim struct {
 	Disrupting   []string          `json:"disrupting,omitempty"` // Drifted, Empty, Consolidatable, ... conditions that are True
 	Conditions   []Condition       `json:"conditions,omitempty"`
 	CreatedAt    time.Time         `json:"created_at"`
+	// BootSeconds is how long the node took from being requested to being
+	// initialized; 0 until it is.
+	BootSeconds float64 `json:"boot_seconds,omitempty"`
 }
 
 // KarpenterNodeClass is a provider NodeClass, carried as its raw spec.

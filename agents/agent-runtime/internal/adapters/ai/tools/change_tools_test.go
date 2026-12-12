@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	svcauth "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/auth"
+	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/llm"
 )
 
 type seen struct {
@@ -71,45 +72,94 @@ func TestDrainGoesToNodesManager(t *testing.T) {
 	}
 }
 
-// Deployment restarts go to kubeopera-api's internal route with the
+// Rollbacks and restarts go to kubeopera-api's internal routes with the
 // internal key; the plan is the same call with dry_run.
-func TestRollbackGoesToKubeOperaAPI(t *testing.T) {
+func TestRollbackAndRestartGoToKubeOperaAPI(t *testing.T) {
+	for _, c := range []struct {
+		tool, path, in string
+		build          func(*ServiceURLs) (llm.Tool, error)
+		revision       any
+	}{
+		{"rollback_deployment", "/internal/v1/deployments/rollback", `{"namespace":"vcluster-x","deployment_name":"web","revision":3}`, NewRollbackDeploymentTool, 3.0},
+		{"restart_deployment", "/internal/v1/deployments/restart", `{"namespace":"vcluster-x","deployment_name":"web"}`, NewRestartDeploymentTool, nil},
+	} {
+		t.Run(c.tool, func(t *testing.T) {
+			srv, got := recorder(t)
+			urls := &ServiceURLs{KubeOperaAPI: srv.URL, KubeOperaInternalKey: "k1"}
+			tool, err := c.build(urls)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := json.RawMessage(c.in)
+			if out := tool.Call(context.Background(), in); out.IsError {
+				t.Fatalf("failed: %+v", out)
+			}
+			if _, err := Planners(urls)[c.tool](context.Background(), in); err != nil {
+				t.Fatal(err)
+			}
+			g := got()
+			if len(g) != 2 {
+				t.Fatalf("calls %+v", g)
+			}
+			for i, wantDry := range []bool{false, true} {
+				s := g[i]
+				if s.method != http.MethodPost || s.path != c.path || s.key != "k1" || s.auth != "" {
+					t.Errorf("call %d %+v", i, s)
+				}
+				if s.body["namespace"] != "vcluster-x" || s.body["deployment_name"] != "web" || s.body["revision"] != c.revision || s.body["dry_run"] != wantDry {
+					t.Errorf("call %d body %+v", i, s.body)
+				}
+			}
+
+			// Without the key nothing is sent.
+			urls.KubeOperaInternalKey = ""
+			if out := tool.Call(context.Background(), in); !out.IsError {
+				t.Fatal("expected an error without KUBEOPERA_INTERNAL_API_KEY")
+			}
+			if len(got()) != 2 {
+				t.Fatal("a call went out without the key")
+			}
+		})
+	}
+}
+
+// A rollback names its version, so a person approves exactly what runs.
+// Approvals saved before that was asked for have none, and do nothing.
+func TestRollbackNeedsARevision(t *testing.T) {
 	srv, got := recorder(t)
-	urls := &ServiceURLs{KubeOperaAPI: srv.URL, KubeOperaInternalKey: "k1"}
+	tool, _ := NewRollbackDeploymentTool(&ServiceURLs{KubeOperaAPI: srv.URL, KubeOperaInternalKey: "k1"})
+	if out := tool.Call(context.Background(), json.RawMessage(`{"namespace":"vcluster-x","deployment_name":"web"}`)); !out.IsError {
+		t.Fatal("ran without a revision")
+	}
+	if len(got()) != 0 {
+		t.Fatal("a call went out")
+	}
+}
 
-	tool, err := NewRollbackDeploymentTool(urls)
-	if err != nil {
-		t.Fatal(err)
+// kubeopera-api's reason for refusing reaches the agent and the approver.
+func TestRollbackRefusalSaysWhy(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "there is nothing to roll back", http.StatusConflict)
+	}))
+	t.Cleanup(srv.Close)
+	tool, _ := NewRollbackDeploymentTool(&ServiceURLs{KubeOperaAPI: srv.URL, KubeOperaInternalKey: "k1"})
+	out := tool.Call(context.Background(), json.RawMessage(`{"namespace":"vcluster-x","deployment_name":"web","revision":3}`))
+	if !out.IsError || !strings.Contains(out.Content, "nothing to roll back") {
+		t.Fatalf("%+v", out)
 	}
-	in := json.RawMessage(`{"namespace":"shop","deployment_name":"web"}`)
-	if out := tool.Call(context.Background(), in); out.IsError {
-		t.Fatalf("rollback failed: %+v", out)
-	}
-	if _, err := Planners(urls)["rollback_deployment"](context.Background(), in); err != nil {
-		t.Fatal(err)
-	}
+}
 
-	g := got()
-	if len(g) != 2 {
+func TestRevisionsTool(t *testing.T) {
+	srv, got := recorder(t)
+	tool, _ := NewDeploymentRevisionsTool(&ServiceURLs{KubeOperaAPI: srv.URL, KubeOperaInternalKey: "k1"})
+	if out := tool.Call(context.Background(), json.RawMessage(`{"namespace":"vcluster-x","deployment_name":"web"}`)); out.IsError {
+		t.Fatalf("%+v", out)
+	}
+	if g := got(); len(g) != 1 || g[0].method != http.MethodGet || g[0].path != "/internal/v1/deployments/revisions" || g[0].key != "k1" {
 		t.Fatalf("calls %+v", g)
 	}
-	for i, wantDry := range []bool{false, true} {
-		c := g[i]
-		if c.path != "/internal/v1/deployments/restart" || c.key != "k1" || c.auth != "" {
-			t.Errorf("call %d %+v", i, c)
-		}
-		if c.body["namespace"] != "shop" || c.body["deployment_name"] != "web" || c.body["dry_run"] != wantDry {
-			t.Errorf("call %d body %+v", i, c.body)
-		}
-	}
-
-	// Without the key nothing is sent.
-	urls.KubeOperaInternalKey = ""
-	if out := tool.Call(context.Background(), in); !out.IsError {
-		t.Fatal("expected an error without KUBEOPERA_INTERNAL_API_KEY")
-	}
-	if len(got()) != 2 {
-		t.Fatal("a call went out without the key")
+	if !TenantSafe("get_deployment_revisions") || !TenantSafe("rollback_deployment") || TenantSafe("restart_deployment") {
+		t.Fatal("wrong tools offered to tenant runs")
 	}
 }
 

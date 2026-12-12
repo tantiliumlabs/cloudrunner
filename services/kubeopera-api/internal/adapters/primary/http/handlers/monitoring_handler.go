@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/render"
@@ -24,6 +25,8 @@ type cloudSpaceOwner interface {
 type MonitoringHandler struct {
 	metrics *services.MonitoringMetricsService // nil without Prometheus
 	slos    *services.SLOService               // nil when SLOs are off
+	logs    *services.TenantLogsService        // nil without Loki
+	alerts  *services.AlertService             // nil when alerts are off
 	owner   cloudSpaceOwner
 	logger  *zap.Logger
 }
@@ -47,6 +50,15 @@ func (h *MonitoringHandler) APMEnabled() bool { return h.MetricsEnabled() && h.m
 // SLOsEnabled reports whether tenant SLOs are served.
 func (h *MonitoringHandler) SLOsEnabled() bool { return h != nil && h.slos != nil }
 
+// WithLogs serves tenant log search.
+func (h *MonitoringHandler) WithLogs(logs *services.TenantLogsService) *MonitoringHandler {
+	h.logs = logs
+	return h
+}
+
+// LogsEnabled reports whether log search is served.
+func (h *MonitoringHandler) LogsEnabled() bool { return h != nil && h.logs != nil }
+
 // authorize checks the caller and their cloudspace; false means it answered.
 func (h *MonitoringHandler) authorize(w http.ResponseWriter, r *http.Request) (string, bool) {
 	cloudSpaceID := chi.URLParam(r, "cloudSpaceId")
@@ -67,13 +79,19 @@ func (h *MonitoringHandler) respond(w http.ResponseWriter, r *http.Request, v in
 	case errors.Is(err, services.ErrInvalidRange):
 		render.Status(r, http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{"error": "unsupported range"})
-	case errors.Is(err, services.ErrSLOInvalid):
+	case errors.Is(err, services.ErrSLOInvalid), errors.Is(err, services.ErrLogQueryInvalid), errors.Is(err, services.ErrAlertInvalid):
 		render.Status(r, http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{"error": err.Error()})
-	case errors.Is(err, services.ErrSLOExists):
+	case errors.Is(err, services.ErrAlertTestTooSoon):
+		render.Status(r, http.StatusTooManyRequests)
+		render.JSON(w, r, map[string]string{"error": err.Error()})
+	case errors.Is(err, services.ErrAlertTestFailed):
+		render.Status(r, http.StatusUnprocessableEntity)
+		render.JSON(w, r, map[string]string{"error": err.Error()})
+	case errors.Is(err, services.ErrSLOExists), errors.Is(err, services.ErrAlertRuleExists):
 		render.Status(r, http.StatusConflict)
 		render.JSON(w, r, map[string]string{"error": err.Error()})
-	case errors.Is(err, services.ErrUnknownEnvironment), errors.Is(err, services.ErrUnknownApp), errors.Is(err, services.ErrSLONotFound):
+	case errors.Is(err, services.ErrUnknownEnvironment), errors.Is(err, services.ErrUnknownApp), errors.Is(err, services.ErrSLONotFound), errors.Is(err, services.ErrAlertNotFound):
 		render.Status(r, http.StatusNotFound)
 		render.JSON(w, r, map[string]string{"error": err.Error()})
 	case err != nil:
@@ -129,6 +147,57 @@ func (h *MonitoringHandler) APMApp(w http.ResponseWriter, r *http.Request) {
 	}
 	rep, err := h.metrics.APMApp(r.Context(), middleware.GetTenantID(r.Context()), cloudSpaceID, chi.URLParam(r, "appId"), r.URL.Query().Get("range"))
 	h.respond(w, r, rep, err, "APM app", http.StatusOK)
+}
+
+// Logs godoc
+// @Summary Search the logs of a cloudspace's apps
+// @Description Newest lines first. Page back with before, or follow with after (both a line's time). Keeps logs for as long as the platform's log store does.
+// @Tags Monitoring
+// @Security BearerAuth
+// @Produce json
+// @Param cloudSpaceId path string true "Cloudspace ID"
+// @Param environment query string false "An environment's host namespace"
+// @Param app query string false "App ID"
+// @Param range query string false "15m, 1h (default), 6h, 24h or 3d"
+// @Param q query string false "Lines containing this text, ignoring case"
+// @Param level query string false "error, or warn for warnings and worse"
+// @Param limit query int false "Lines to return, up to 500 (default 200)"
+// @Param before query string false "Only lines before this time, in nanoseconds"
+// @Param after query string false "Only lines from this time on, in nanoseconds"
+// @Success 200 {object} services.LogReport
+// @Router /cloudspaces/{cloudSpaceId}/monitoring/logs [get]
+func (h *MonitoringHandler) Logs(w http.ResponseWriter, r *http.Request) {
+	cloudSpaceID, ok := h.authorize(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	in := services.LogSearch{
+		Environment: q.Get("environment"), AppID: q.Get("app"), Range: q.Get("range"), Text: q.Get("q"), Level: q.Get("level"),
+	}
+	limit, err1 := positiveInt(q.Get("limit"), 31)
+	before, err2 := positiveInt(q.Get("before"), 63)
+	after, err3 := positiveInt(q.Get("after"), 63)
+	if err1 != nil || err2 != nil || err3 != nil {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "limit, before and after must be whole numbers"})
+		return
+	}
+	in.Limit, in.Before, in.After = int(limit), int64(before), int64(after)
+	rep, err := h.logs.Search(r.Context(), middleware.GetTenantID(r.Context()), cloudSpaceID, in)
+	if errors.Is(err, services.ErrLogsUnavailable) {
+		h.logger.Warn("log search failed", zap.Error(err), zap.String("cloud_space_id", cloudSpaceID))
+		err = nil
+	}
+	h.respond(w, r, rep, err, "logs", http.StatusOK)
+}
+
+// positiveInt reads an optional query parameter; empty is 0.
+func positiveInt(s string, bits int) (uint64, error) {
+	if s == "" {
+		return 0, nil
+	}
+	return strconv.ParseUint(s, 10, bits)
 }
 
 // ListSLOs godoc
