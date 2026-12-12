@@ -27,7 +27,7 @@ type BudgetChecker interface {
 
 // SetInternalUsage turns on /internal/v1/usage and /internal/v1/budget/check,
 // which let the platform's other services (rca-engine, incident-manager,
-// kubeopera-ai, recommendation-agent, app-advisor, the support chat) meter
+// kubeopera-ai, app-advisor, the support chat) meter
 // their model calls here, so all spend lands in agents.llm_usage and counts
 // against the same caps. Callers send key in X-Internal-Key; with an empty
 // key the routes are not registered.
