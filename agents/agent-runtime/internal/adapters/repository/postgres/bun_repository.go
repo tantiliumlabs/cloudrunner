@@ -77,7 +77,7 @@ func (r *RunRepository) GetRun(ctx context.Context, id string) (*domain.AgentRun
 
 func (r *RunRepository) ListRuns(ctx context.Context, filter ports.RunFilter) ([]*domain.AgentRun, error) {
 	var runs []*domain.AgentRun
-	q := r.db.NewSelect().Model(&runs).OrderExpr("started_at DESC")
+	q := r.db.NewSelect().Model(&runs).OrderExpr("started_at DESC, id DESC")
 	if filter.AgentType != "" {
 		q = q.Where("agent_type = ?", filter.AgentType)
 	}
@@ -97,7 +97,10 @@ func (r *RunRepository) ListRuns(ctx context.Context, filter ports.RunFilter) ([
 	if limit <= 0 {
 		limit = 50
 	}
-	q = q.Limit(limit)
+	q = q.Limit(min(limit, 200))
+	if filter.Offset > 0 {
+		q = q.Offset(filter.Offset)
+	}
 	if err := q.Scan(ctx); err != nil {
 		return nil, err
 	}
@@ -113,4 +116,15 @@ func (r *RunRepository) ListToolCalls(ctx context.Context, runID string) ([]*dom
 	var tcs []*domain.AgentToolCall
 	err := r.db.NewSelect().Model(&tcs).Where("run_id = ?", runID).OrderExpr("created_at ASC").Scan(ctx)
 	return tcs, err
+}
+
+func (r *RunRepository) SaveMessages(ctx context.Context, msgs []*domain.AgentMessage) error {
+	_, err := r.db.NewInsert().Model(&msgs).Exec(ctx)
+	return err
+}
+
+func (r *RunRepository) ListMessages(ctx context.Context, runID string) ([]*domain.AgentMessage, error) {
+	var msgs []*domain.AgentMessage
+	err := r.db.NewSelect().Model(&msgs).Where("run_id = ?", runID).OrderExpr("created_at ASC").Scan(ctx)
+	return msgs, err
 }

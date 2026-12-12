@@ -32,7 +32,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
 	metricsclient "k8s.io/metrics/pkg/client/clientset/versioned"
 )
 
@@ -43,6 +42,10 @@ type Info struct {
 	Provider string `json:"provider"` // aws | gcp | azure | "" (unknown)
 	Region   string `json:"region"`
 	IsHost   bool   `json:"is_host"`
+	// IsTKS: a Tantilium Kubernetes Service cluster, whatever cloud it is on.
+	IsTKS bool `json:"is_tks"`
+	// TenantID owns the cluster; empty for the platform's own.
+	TenantID string `json:"tenant_id,omitempty"`
 }
 
 // Cluster is a cluster plus its clients.
@@ -62,6 +65,8 @@ type registered struct {
 	IsHost           bool   `json:"is_host"`
 	KubeconfigSecret string `json:"kubeconfig_secret"`
 	ClusterUID       string `json:"cluster_uid"`
+	IsTKS            bool   `json:"is_tks"`
+	TenantID         string `json:"tenant_id"`
 }
 
 // Registry is safe for concurrent use.
@@ -149,14 +154,14 @@ func (r *Registry) Refresh(ctx context.Context) error {
 			r.log.Warn("reading cluster kubeconfig failed; not managing it", zap.String("cluster", c.ID), zap.Error(err))
 			continue
 		}
-		cfg, err := clientcmd.RESTConfigFromKubeConfig(raw)
+		cfg, err := restConfig(raw)
 		if err != nil {
 			r.log.Warn("parsing cluster kubeconfig failed; not managing it", zap.String("cluster", c.ID), zap.Error(err))
 			continue
 		}
 		sum := sha256.Sum256(raw)
-		add(Info{ID: c.ID, Name: c.Name, Provider: normalizeProvider(c.Provider), Region: c.Region},
-			cfg, hex.EncodeToString(sum[:])+"|"+c.Name+"|"+c.Provider+"|"+c.Region)
+		add(Info{ID: c.ID, Name: c.Name, Provider: normalizeProvider(c.Provider), Region: c.Region, IsTKS: c.IsTKS, TenantID: c.TenantID},
+			cfg, fmt.Sprintf("%s|%s|%s|%s|%t|%s", hex.EncodeToString(sum[:]), c.Name, c.Provider, c.Region, c.IsTKS, c.TenantID))
 	}
 
 	r.mu.Lock()
@@ -237,7 +242,7 @@ func (r *Registry) hostInfo(ctx context.Context, rows []registered) Info {
 		r.hostUID, r.hostProv, r.hostRegion = uid, p, rg
 	}
 	fill := func(c registered) Info {
-		info := Info{ID: c.ID, Name: c.Name, Provider: normalizeProvider(c.Provider), Region: c.Region, IsHost: true}
+		info := Info{ID: c.ID, Name: c.Name, Provider: normalizeProvider(c.Provider), Region: c.Region, IsHost: true, IsTKS: true}
 		if info.Provider == "" {
 			info.Provider = r.hostProv
 		}
@@ -262,7 +267,7 @@ func (r *Registry) hostInfo(ctx context.Context, rows []registered) Info {
 	if len(r.hostUID) >= 8 {
 		id = "host-" + r.hostUID[:8]
 	}
-	return Info{ID: id, Name: "Host Cluster", Provider: r.hostProv, Region: r.hostRegion, IsHost: true}
+	return Info{ID: id, Name: "Host Cluster", Provider: r.hostProv, Region: r.hostRegion, IsHost: true, IsTKS: true}
 }
 
 // normalizeProvider maps kubeopera-api's provider strings onto aws/gcp/azure.

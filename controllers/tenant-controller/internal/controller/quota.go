@@ -66,9 +66,9 @@ func vclusterValues(spec *v1alpha1.TenantSpec) (map[string]interface{}, error) {
 func desiredValuesRevision(spec *v1alpha1.TenantSpec) string {
 	cpu, memory, ok, err := namespaceQuota(spec)
 	if err != nil || !ok {
-		return helmclient.ValuesRevision
+		return helmclient.Revision()
 	}
-	return fmt.Sprintf("%s;quota=%s/%s", helmclient.ValuesRevision, cpu, memory)
+	return fmt.Sprintf("%s;quota=%s/%s", helmclient.Revision(), cpu, memory)
 }
 
 func orDefault(v, d string) string {

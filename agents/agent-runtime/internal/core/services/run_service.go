@@ -19,6 +19,9 @@ import (
 // exists outside the caller's own tenant.
 var ErrNotOwned = errors.New("run not owned by caller")
 
+// ErrRunNotFound means the caller can't see such a run.
+var ErrRunNotFound = errors.New("run not found")
+
 type RunService struct {
 	repo       ports.RunRepository
 	runner     ports.AgentRunner
@@ -125,6 +128,23 @@ func (s *RunService) ListToolCalls(ctx context.Context, runID, callerTenantID st
 	return s.repo.ListToolCalls(ctx, runID)
 }
 
+// History is everything the model thought, said and did in a run, in order.
+// It applies the same ownership check as GetRun.
+func (s *RunService) History(ctx context.Context, runID, callerTenantID string) ([]domain.RunStep, error) {
+	if _, err := s.GetRun(ctx, runID, callerTenantID); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrRunNotFound, err)
+	}
+	msgs, err := s.repo.ListMessages(ctx, runID)
+	if err != nil {
+		return nil, fmt.Errorf("list messages: %w", err)
+	}
+	calls, err := s.repo.ListToolCalls(ctx, runID)
+	if err != nil {
+		return nil, fmt.Errorf("list tool calls: %w", err)
+	}
+	return domain.History(msgs, calls), nil
+}
+
 func (s *RunService) Subscribe(runID string) <-chan domain.SSEEvent {
 	return s.runManager.Subscribe(runID)
 }
@@ -162,9 +182,12 @@ func (s *RunService) ExecuteRun(ctx context.Context, runID string, attempt int, 
 	if attempt > 1 {
 		sink <- domain.SSEEvent{Type: "retry", RunID: run.ID, Payload: map[string]any{"attempt": attempt}}
 	}
+	defer closeSink()
 	execErr := s.runner.Execute(ctx, run, sink)
-	closeSink()
 	s.fillUsage(persist, run)
+	if execErr != nil {
+		slog.Error("agent run attempt failed", "run_id", run.ID, "attempt", attempt, "tenant", run.TenantID, "err", execErr)
+	}
 
 	retry := execErr != nil && !final && Retryable(ctx, execErr)
 	switch {
@@ -174,15 +197,19 @@ func (s *RunService) ExecuteRun(ctx context.Context, runID string, attempt int, 
 		run.FinishedAt = &now
 	case retry:
 		run.Status = domain.RunStatusPending
-		run.Summary = fmt.Sprintf("attempt %d failed (%s); retrying", attempt, execErr.Error())
+		run.Summary = fmt.Sprintf("attempt %d failed (%s); retrying", attempt, failureReason(run, execErr))
 	default:
 		now := time.Now().UTC()
 		run.Status = domain.RunStatusFailed
-		run.Summary = fmt.Sprintf("failed: %s", execErr.Error())
+		run.Summary = "failed: " + failureReason(run, execErr)
 		run.FinishedAt = &now
 	}
 	if err := s.repo.UpdateRun(persist, run); err != nil {
 		slog.Error("update run on completion", "run_id", run.ID, "err", err)
+	}
+	if run.Status.Finished() {
+		// After the update, so a viewer who reloads the run sees its end.
+		sink <- DoneEvent(run)
 	}
 	switch {
 	case execErr == nil:
@@ -192,6 +219,35 @@ func (s *RunService) ExecuteRun(ctx context.Context, runID string, attempt int, 
 	default:
 		return errors.Join(domain.ErrRunNotRetryable, execErr)
 	}
+}
+
+// DoneEvent tells a run's viewers that it has ended.
+func DoneEvent(run *domain.AgentRun) domain.SSEEvent {
+	return domain.SSEEvent{Type: "done", RunID: run.ID, Payload: map[string]any{"status": run.Status}}
+}
+
+// failureReason says why a run failed, for whoever reads it. Platform staff
+// get the error itself. A tenant gets only what it can act on: the error may
+// be about the platform's own provider account.
+func failureReason(run *domain.AgentRun, err error) string {
+	if run.TenantID == "" {
+		return err.Error()
+	}
+	var userErr *domain.UserError
+	var provider *llm.ProviderError
+	switch {
+	case errors.As(err, &userErr):
+		return userErr.Msg
+	case errors.Is(err, llm.ErrRefused):
+		return "The AI model declined this request."
+	case errors.Is(err, llm.ErrMaxIterations):
+		return "The agent reached its step limit before it finished."
+	case errors.Is(err, context.DeadlineExceeded):
+		return "The run took too long and was stopped."
+	case errors.As(err, &provider) && !provider.Retryable:
+		return "The AI provider rejected the request. If you use your own API key, check that it is valid and has credit."
+	}
+	return "The AI service was unavailable. Please try again."
 }
 
 // Retryable reports whether another attempt could succeed: the provider or

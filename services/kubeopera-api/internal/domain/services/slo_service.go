@@ -270,6 +270,7 @@ func (s *SLOService) get(ctx context.Context, tenantID, cloudSpaceID, id string)
 // sloTarget is where an app's traffic and checks are found.
 type sloTarget struct {
 	ingressSel    string
+	podSel        string
 	hostNamespace string
 }
 
@@ -315,7 +316,7 @@ func (c *targetCache) target(ctx context.Context, app *models.App) (*sloTarget, 
 		namespaces = []string{host}
 	}
 	sel := selectorsFor(namespaces, app.Namespace)
-	return &sloTarget{ingressSel: sel.ingress, hostNamespace: host}, nil
+	return &sloTarget{ingressSel: sel.ingress, podSel: sel.pods, hostNamespace: host}, nil
 }
 
 // leMatcher matches a histogram bucket bound however Prometheus formats it
@@ -817,8 +818,8 @@ func (s *SLOService) alert(ctx context.Context, slo *models.SLO, app *models.App
 		var sb strings.Builder
 		fmt.Fprintf(&sb, "Hi,\n\n%s\n\n", summary)
 		fmt.Fprintf(&sb, "The objective: %s.\n\n", sloLabel(slo))
-		if s.appURL != "" {
-			fmt.Fprintf(&sb, "See the SLO: %s\n\n", strings.TrimRight(s.appURL, "/")+"/monitoring/slos")
+		if link := appLink(s.appURL, "/monitoring/slos"); link != "" {
+			fmt.Fprintf(&sb, "See the SLO: %s\n\n", link)
 		}
 		sb.WriteString("You get at most one email like this every 6 hours for each objective.\n\n— Tantilium")
 		if err := s.email.SendEmail(ctx, slo.NotifyEmail, subject, sb.String(), "slo_burn"); err != nil {

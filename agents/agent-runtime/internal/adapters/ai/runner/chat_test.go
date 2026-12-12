@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/agents"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/tools"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/aicredential"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/domain"
@@ -34,7 +35,7 @@ func chatRunner(t *testing.T, m *llm.Scripted, catalogue []llm.Tool) *StreamingR
 	t.Helper()
 	m.Ref = "anthropic/claude-sonnet-5-5"
 	gw := llm.NewRouter([]llm.Model{m}, map[llm.Tier][]string{llm.TierStandard: {m.Ref}, llm.TierFast: {m.Ref}, llm.TierDeep: {m.Ref}})
-	return NewStreamingRunnerWithTools(gw, catalogue, &memRepo{}, fixedKey{aicredential.ResolveResult{APIKey: "k"}}, gate.New(policy.Default(), gate.NewMemoryRepository(), catalogue, nil))
+	return NewStreamingRunnerWithTools(gw, catalogue, &memRepo{}, fixedKey{aicredential.ResolveResult{APIKey: "k"}}, gate.New(agents.Policy(policy.Default()), gate.NewMemoryRepository(), catalogue, nil))
 }
 
 func stub(name string, effect llm.Effect, seen *string) llm.Tool {
@@ -100,8 +101,27 @@ func TestStaffChatGetsReadOnlyCatalogue(t *testing.T) {
 	for _, s := range m.Requests[0].Tools {
 		offered = append(offered, s.Name)
 	}
-	if !slices.Equal(offered, []string{"get_cluster_health", "k8s__pods_list"}) {
+	// External MCP tools come only from servers agent.yaml grants by name.
+	if !slices.Equal(offered, []string{"get_cluster_health"}) {
 		t.Fatalf("staff offered %v", offered)
+	}
+}
+
+func TestFilterToolsGrantsMCPServersByName(t *testing.T) {
+	all := []llm.Tool{
+		stub("get_cluster_health", llm.EffectReadOnly, nil),
+		stub("k8s__pods_list", llm.EffectReadOnly, nil),
+		stub("k8sx__pods_list", llm.EffectReadOnly, nil),
+	}
+	var got []string
+	for _, tl := range filterTools(all, []string{"get_cluster_health"}, "k8s") {
+		got = append(got, tl.Spec().Name)
+	}
+	if !slices.Equal(got, []string{"get_cluster_health", "k8s__pods_list"}) {
+		t.Fatalf("got %v", got)
+	}
+	if len(filterTools(all, nil)) != 0 {
+		t.Fatal("no grants must mean no tools")
 	}
 }
 

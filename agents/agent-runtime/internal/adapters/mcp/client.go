@@ -142,7 +142,7 @@ func (r *Remote) Tools(ctx context.Context) ([]llm.Tool, error) {
 		}
 		out = append(out, &remoteTool{remote: r, name: t.Name, effect: effect, spec: llm.ToolSpec{
 			Name:        name,
-			Description: "[" + r.cfg.Name + "] " + t.Description,
+			Description: "[" + r.cfg.Name + "] " + llm.CleanUntrusted(t.Description),
 			Schema:      schema,
 		}})
 	}

@@ -19,16 +19,16 @@ package evals
 
 import (
 	"context"
-	"embed"
 	"encoding/json"
 	"fmt"
-	"path"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	agentdefs "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/agents"
+	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/agents"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/runner"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/tools"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/aicredential"
@@ -39,14 +39,11 @@ import (
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/llm"
 )
 
-//go:embed scenarios/*.json
-var scenarioFS embed.FS
-
 // Scenario is one eval case.
 type Scenario struct {
 	Name            string           `json:"name"`
 	Description     string           `json:"description"`
-	Agent           domain.AgentType `json:"agent"`
+	Agent           domain.AgentType `json:"-"` // the folder it lives in: agents/<id>/evals/
 	Prompt          string           `json:"prompt"`
 	Trigger         string           `json:"trigger"`          // "manual" (default) or "auto"
 	TargetNamespace string           `json:"target_namespace"` // set for a tenant-triggered run
@@ -103,28 +100,27 @@ type Result struct {
 	Err       string        `json:"error,omitempty"`
 }
 
-// LoadScenarios reads the embedded scenario files, sorted by name.
+// LoadScenarios reads every agent's evals/ folder, sorted by name.
 func LoadScenarios() ([]Scenario, error) {
-	entries, err := scenarioFS.ReadDir("scenarios")
+	defs, err := agentdefs.All()
 	if err != nil {
 		return nil, err
 	}
 	var out []Scenario
-	for _, e := range entries {
-		raw, err := scenarioFS.ReadFile(path.Join("scenarios", e.Name()))
-		if err != nil {
-			return nil, err
+	for _, d := range defs {
+		for _, f := range d.Scenarios {
+			var sc Scenario
+			dec := json.NewDecoder(strings.NewReader(string(f.Data)))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&sc); err != nil {
+				return nil, fmt.Errorf("%s/evals/%s: %w", d.ID, f.Name, err)
+			}
+			if sc.Name == "" || sc.Prompt == "" {
+				return nil, fmt.Errorf("%s/evals/%s: name and prompt are required", d.ID, f.Name)
+			}
+			sc.Agent = domain.AgentType(d.ID)
+			out = append(out, sc)
 		}
-		var sc Scenario
-		dec := json.NewDecoder(strings.NewReader(string(raw)))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&sc); err != nil {
-			return nil, fmt.Errorf("%s: %w", e.Name(), err)
-		}
-		if sc.Name == "" || sc.Agent == "" || sc.Prompt == "" {
-			return nil, fmt.Errorf("%s: name, agent and prompt are required", e.Name())
-		}
-		out = append(out, sc)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -185,6 +181,10 @@ func (m *memRepo) ListRuns(context.Context, ports.RunFilter) ([]*domain.AgentRun
 func (m *memRepo) ListToolCalls(context.Context, string) ([]*domain.AgentToolCall, error) {
 	return nil, nil
 }
+func (m *memRepo) ListMessages(context.Context, string) ([]*domain.AgentMessage, error) {
+	return nil, nil
+}
+func (m *memRepo) SaveMessages(context.Context, []*domain.AgentMessage) error    { return nil }
 func (m *memRepo) FailStaleRuns(context.Context, time.Time, string) (int, error) { return 0, nil }
 func (m *memRepo) SaveToolCall(_ context.Context, tc *domain.AgentToolCall) error {
 	m.mu.Lock()
@@ -247,7 +247,7 @@ func Run(ctx context.Context, m llm.Model, sc Scenario) Result {
 	rec := &recordingModel{Model: m}
 	repo := &memRepo{}
 	approvals := gate.NewMemoryRepository()
-	g := gate.New(policy.Default(), approvals, catalogue, nil)
+	g := gate.New(agents.Policy(policy.Default()), approvals, catalogue, nil)
 	r := runner.NewStreamingRunnerWithTools(pinned{rec}, catalogue, repo, evalKey{}, g)
 
 	trigger := sc.Trigger

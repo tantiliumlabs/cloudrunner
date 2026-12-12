@@ -8,9 +8,9 @@ import (
 )
 
 func TestEveryAgentHasAKnownTier(t *testing.T) {
-	for agent, cfg := range Registry {
+	for _, cfg := range append(RunAgents(), Chat().AgentConfig) {
 		if _, ok := llm.DefaultTiers[cfg.Tier]; !ok {
-			t.Errorf("agent %q has tier %q, which has no model", agent, cfg.Tier)
+			t.Errorf("agent %q has tier %q, which has no model", cfg.ID, cfg.Tier)
 		}
 	}
 }

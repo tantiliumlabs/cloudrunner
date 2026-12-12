@@ -96,7 +96,7 @@ func TestMeterAttributesAndReportsHostKeyUsage(t *testing.T) {
 	quota := &quotaCalls{done: make(chan struct{}, 4)}
 	m := NewMeter(repo, DefaultPrices, quota)
 
-	ctx := With(context.Background(), Attribution{Kind: domain.UsageRun, TenantID: "t1", RunID: "r1", AgentType: "sre_orchestrator"})
+	ctx := With(context.Background(), Attribution{Kind: domain.UsageRun, TenantID: "t1", RunID: "r1", AgentType: "sre-orchestrator"})
 	From(ctx).HostKey = true // set after credentials resolve
 	m.Record(ctx, &llm.Request{}, "anthropic/claude-opus-5-5", llm.Usage{InputTokens: 1_000_000})
 	select {

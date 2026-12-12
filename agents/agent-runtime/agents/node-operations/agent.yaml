@@ -1,0 +1,36 @@
+id: node-operations
+version: 1.0.0
+name: Node Operations
+purpose: "Reviews node pools, pod placement, spot instances and consolidation."
+owner: Platform SRE
+kind: llm-agent
+# Plimsoll's forecasting controller decides capacity; this agent explains it
+# and handles what the controller cannot (decision D1).
+controller: plimsoll
+status: draft
+runtime: agent-core
+interface: run
+aliases: [node_ops]
+scope: [platform]
+autonomy: propose
+model:
+  tier: standard
+  needs: [tool-use]
+limits:
+  max_iterations: 15
+tools:
+  - {name: get_node_pools, access: read}
+  - {name: get_node_claims, access: read}
+  - {name: get_scheduling_decisions, access: read}
+  - {name: get_spot_market, access: read}
+  - {name: get_consolidation_plan, access: read}
+  - {name: get_workload_placement, access: read}
+  - {name: get_cluster_health, access: read}
+  - {name: get_incidents, access: read}
+  - {name: get_anomaly_events, access: read}
+  - {name: drain_node_action, access: change}
+delegates_to: []
+evals:
+  min_score: 0.8
+ui:
+  example: "Which nodes are underused, and which could be drained?"

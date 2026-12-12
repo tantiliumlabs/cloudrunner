@@ -1,0 +1,30 @@
+id: load-test-analyst
+version: 1.0.0
+name: Load Test Analyst
+purpose: "Analyses load-test results to find performance bottlenecks and capacity limits."
+owner: Performance engineering
+kind: llm-agent
+status: draft
+runtime: agent-core
+interface: run
+aliases: [load_test_analyst]
+scope: [platform]
+autonomy: observe
+model:
+  tier: standard
+  needs: [tool-use]
+limits:
+  max_iterations: 10
+tools:
+  - {name: get_load_test_analysis, access: read}
+  - {name: get_optimization_status, access: read}
+  - {name: get_cluster_health, access: read}
+  - {name: get_pod_metrics, access: read}
+  - {name: get_node_metrics, access: read}
+  - {name: get_scaling_forecasts, access: read}
+  - {name: get_anomaly_events, access: read}
+delegates_to: []
+evals:
+  min_score: 0.8
+ui:
+  example: "What limited performance in the last load test?"

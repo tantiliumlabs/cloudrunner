@@ -1,0 +1,28 @@
+id: cost-optimizer
+version: 1.0.0
+name: Cost Optimizer
+purpose: "Finds idle capacity and overspend, and recommends rightsizing."
+owner: FinOps
+kind: llm-agent
+status: draft
+runtime: agent-core
+interface: run
+aliases: [cost_optimizer]
+scope: [tenant, platform]
+autonomy: observe
+model:
+  tier: fast
+  needs: [tool-use]
+limits:
+  max_iterations: 10
+tools:
+  - {name: get_cluster_cost, access: read}
+  - {name: get_optimization_report, access: read}
+  - {name: get_scaling_forecasts, access: read}
+  - {name: get_cluster_list, access: read}
+  - {name: get_multi_cluster_overview, access: read}
+delegates_to: []
+evals:
+  min_score: 0.8
+ui:
+  example: "Where can I cut costs this month?"

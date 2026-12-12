@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,8 +17,9 @@ import (
 
 // instrumentedTool wraps a tool to emit SSE events and persist tool calls to DB.
 type instrumentedTool struct {
-	inner llm.Tool
-	runID string
+	inner   llm.Tool
+	runID   string
+	attempt int
 	// targetNamespace is non-empty only for a customer-triggered run.
 	// See injectTenantTarget.
 	targetNamespace string
@@ -25,8 +27,8 @@ type instrumentedTool struct {
 	repo            ports.RunRepository
 }
 
-func wrapTool(t llm.Tool, runID, targetNamespace string, sink chan<- domain.SSEEvent, repo ports.RunRepository) llm.Tool {
-	return &instrumentedTool{inner: t, runID: runID, targetNamespace: targetNamespace, sseSink: sink, repo: repo}
+func wrapTool(t llm.Tool, runID string, attempt int, targetNamespace string, sink chan<- domain.SSEEvent, repo ports.RunRepository) llm.Tool {
+	return &instrumentedTool{inner: t, runID: runID, attempt: attempt, targetNamespace: targetNamespace, sseSink: sink, repo: repo}
 }
 
 func (t *instrumentedTool) Spec() llm.ToolSpec { return t.inner.Spec() }
@@ -61,15 +63,22 @@ func (t *instrumentedTool) Call(ctx context.Context, input json.RawMessage) llm.
 	endSpan(out)
 	elapsed := time.Since(start).Milliseconds()
 
-	_ = t.repo.SaveToolCall(ctx, &domain.AgentToolCall{
+	// Also when a shutdown has cancelled ctx.
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer cancel()
+	if err := t.repo.SaveToolCall(sctx, &domain.AgentToolCall{
 		ID:         uuid.New().String(),
 		RunID:      t.runID,
 		ToolName:   name,
-		Input:      string(input),
-		Output:     out.Content,
+		Input:      storable(string(input)),
+		Output:     storable(out.Content),
 		DurationMs: elapsed,
+		IsError:    out.IsError,
+		Attempt:    t.attempt,
 		CreatedAt:  time.Now().UTC(),
-	})
+	}); err != nil {
+		slog.Warn("save tool call", "run_id", t.runID, "tool", name, "err", err)
+	}
 
 	eventType := "tool_result"
 	if out.IsError {

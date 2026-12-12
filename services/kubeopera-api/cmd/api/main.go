@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/authservice"
 	"github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/incidentreport"
+	"github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/secretbox"
 	"github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/smtpmail"
+	"github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/webhook"
 	"github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/xenia"
 	"log"
 	"net/http"
@@ -36,6 +38,7 @@ import (
 	"github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/entitlements"
 	githubadapter "github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/github"
 	kubernetesadapter "github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/kubernetes"
+	lokiadapter "github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/loki"
 	postgresadapter "github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/postgres"
 	prometheusadapter "github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/prometheus"
 	rabbitmqadapter "github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/rabbitmq"
@@ -310,6 +313,7 @@ func main() {
 	var reportHandler *handlers.ReportHandler
 	stopCostMeter := func() {}
 	stopSLOs := func() {}
+	stopAlerts := func() {}
 	if cfg.CostMetering == "on" {
 		switch {
 		case clientset == nil || tenantCRClient == nil:
@@ -366,7 +370,7 @@ func main() {
 	// Tenant monitoring metrics: named Prometheus queries, namespaces pinned
 	// from the cloudspace's own vClusters.
 	var monitoringHandler *handlers.MonitoringHandler
-	if clientset != nil && tenantCRClient != nil && (cfg.PrometheusURL != "" || cfg.AppSLOs == "on") {
+	if clientset != nil && tenantCRClient != nil && (cfg.PrometheusURL != "" || cfg.LokiURL != "" || cfg.AppSLOs == "on" || cfg.AppAlerts == "on") {
 		hostPods := kubernetesadapter.NewHostPodLister(clientset, tenantCRClient)
 		var metricsSvc *services.MonitoringMetricsService
 		var series ports.MetricsSeriesQuerier
@@ -380,6 +384,10 @@ func main() {
 		if metricsSvc != nil {
 			// The app Metrics tab: CPU, memory and traffic from Prometheus.
 			appHandler.WithLiveMetrics(metricsSvc)
+		}
+		if cfg.LokiURL != "" {
+			monitoringHandler.WithLogs(services.NewTenantLogsService(lokiadapter.NewQueryClient(cfg.LokiURL), hostPods, appRepo))
+			zapLogger.Info("tenant log search enabled")
 		}
 		// Tenant SLOs: hourly samples in Postgres, burn alerts as incidents
 		// and emails. Without Prometheus they run on address checks only.
@@ -398,9 +406,35 @@ func main() {
 			monitoringHandler.WithSLOs(sloSvc)
 			zapLogger.Info("tenant SLOs enabled", zap.Bool("requests", series != nil), zap.Bool("incidents", signals != nil), zap.Bool("email", email != nil))
 		}
+		// Tenant alerts: rules on address checks and metrics, sent by email,
+		// Slack or webhook. Critical ones open incidents.
+		if cfg.AppAlerts == "on" {
+			alertSvc := services.NewAlertService(postgresadapter.NewAlertRepository(db), appRepo, hostPods, postgresadapter.NewUptimeRepository(db), zapLogger)
+			if series != nil {
+				alertSvc.WithMetrics(series)
+			}
+			if cfg.AppHealthSignals == "on" && deployPublisher != nil {
+				alertSvc.WithSignals(deployPublisher)
+			}
+			if email := emailSender(cfg); email != nil {
+				alertSvc.WithEmail(email, cfg.TenantAppURL)
+			}
+			if cfg.AlertChannelKey != "" {
+				if box, err := secretbox.New(cfg.AlertChannelKey); err != nil {
+					zapLogger.Error("ALERT_CHANNEL_KEY can't be used; Slack and webhook alerts are off", zap.Error(err))
+				} else {
+					alertSvc.WithWebhooks(webhook.NewPoster(), box)
+				}
+			}
+			alertCtx, cancelAlerts := context.WithCancel(context.Background())
+			stopAlerts = cancelAlerts
+			go alertSvc.Run(alertCtx)
+			monitoringHandler.WithAlerts(alertSvc)
+			zapLogger.Info("tenant alerts enabled", zap.Bool("metrics", series != nil))
+		}
 	}
 
-	r := setupRouter(cfg, zapLogger, jwtAuth, appHandler, deploymentHandler, strategyHandler, onboardingHandler, vclusterHandler, supportHandler, pipelineHandler, buildHandler, clusterHandler, internalCIHandler, workflowHandler, deployEventHandler, regionHandler, pricingHandler, githubHandler, spendHandler, reportHandler, monitoringHandler, metricsService, handlers.NewNamespaceOwnerHandler(appRepo, zapLogger), handlers.NewDeploymentRestartHandler(k8sService, zapLogger))
+	r := setupRouter(cfg, zapLogger, jwtAuth, appHandler, deploymentHandler, strategyHandler, onboardingHandler, vclusterHandler, supportHandler, pipelineHandler, buildHandler, clusterHandler, internalCIHandler, workflowHandler, deployEventHandler, regionHandler, pricingHandler, githubHandler, spendHandler, reportHandler, monitoringHandler, metricsService, handlers.NewNamespaceOwnerHandler(appRepo, zapLogger), handlers.NewDeploymentRestartHandler(k8sService, zapLogger), handlers.NewDeploymentRollbackHandler(appRepo, appService, deploymentService, zapLogger), handlers.NewInternalVClusterHandler(tenantCRClient, zapLogger))
 
 	srv := &http.Server{
 		Addr:         fmt.Sprintf(":%s", cfg.Port),
@@ -435,6 +469,7 @@ func main() {
 	stopImageSources()
 	stopCostMeter()
 	stopSLOs()
+	stopAlerts()
 	if deployPublisher != nil {
 		deployPublisher.Close(ctx)
 	}
@@ -467,6 +502,8 @@ func setupRouter(
 	metricsService *prometheusadapter.MetricsService,
 	namespaceOwnerHandler *handlers.NamespaceOwnerHandler,
 	deploymentRestartHandler *handlers.DeploymentRestartHandler,
+	deploymentRollbackHandler *handlers.DeploymentRollbackHandler,
+	internalVClusterHandler *handlers.InternalVClusterHandler,
 ) http.Handler {
 	r := chi.NewRouter()
 
@@ -520,8 +557,13 @@ func setupRouter(
 		r.Get("/deploy-events", deployEventHandler.ListInternal)
 		// agent-runtime: which tenant owns a namespace an anomaly came from.
 		r.Get("/namespace-owner", namespaceOwnerHandler.Get)
-		// agent-runtime's rollback_deployment tool (and its dry run).
+		// agent-runtime's restart_deployment and rollback_deployment tools
+		// (and their dry runs).
 		r.Post("/deployments/restart", deploymentRestartHandler.Restart)
+		r.Get("/deployments/revisions", deploymentRollbackHandler.Revisions)
+		r.Post("/deployments/rollback", deploymentRollbackHandler.Rollback)
+		// observability-agent-srv: every tenant's vCluster, to collect from.
+		r.Get("/vclusters", internalVClusterHandler.List)
 	})
 
 	r.Route("/api/v1", func(r chi.Router) {
@@ -669,12 +711,18 @@ func setupRouter(
 				r.Get("/monitoring/apm/services", monitoringHandler.APMServices)
 				r.Get("/monitoring/apm/apps/{appId}", monitoringHandler.APMApp)
 			}
+			if monitoringHandler.LogsEnabled() {
+				r.Get("/monitoring/logs", monitoringHandler.Logs)
+			}
 			if monitoringHandler.SLOsEnabled() {
 				r.Get("/monitoring/slos", monitoringHandler.ListSLOs)
 				r.Post("/monitoring/slos", monitoringHandler.CreateSLO)
 				r.Put("/monitoring/slos/{sloId}", monitoringHandler.UpdateSLO)
 				r.Delete("/monitoring/slos/{sloId}", monitoringHandler.DeleteSLO)
 				r.Get("/monitoring/slos/{sloId}/history", monitoringHandler.SLOHistory)
+			}
+			if monitoringHandler.AlertsEnabled() {
+				monitoringHandler.AlertRoutes(r)
 			}
 		})
 

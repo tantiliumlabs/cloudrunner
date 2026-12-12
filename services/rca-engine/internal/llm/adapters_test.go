@@ -257,7 +257,7 @@ func TestOpenAICompatToolLoop(t *testing.T) {
 	if call["id"] != "call_a" || call["function"].(map[string]any)["arguments"] != `{"namespace":"web"}` {
 		t.Fatalf("assistant tool call %v", call)
 	}
-	if tm := msgs[3].(map[string]any); tm["role"] != "tool" || tm["tool_call_id"] != "call_a" || tm["content"] != "3 pods in web" {
+	if tm := msgs[3].(map[string]any); tm["role"] != "tool" || tm["tool_call_id"] != "call_a" || !strings.Contains(tm["content"].(string), "\n3 pods in web\n") {
 		t.Fatalf("tool message %v", tm)
 	}
 }

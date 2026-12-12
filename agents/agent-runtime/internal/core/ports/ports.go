@@ -14,6 +14,8 @@ type RunRepository interface {
 	ListRuns(ctx context.Context, filter RunFilter) ([]*domain.AgentRun, error)
 	SaveToolCall(ctx context.Context, tc *domain.AgentToolCall) error
 	ListToolCalls(ctx context.Context, runID string) ([]*domain.AgentToolCall, error)
+	SaveMessages(ctx context.Context, msgs []*domain.AgentMessage) error
+	ListMessages(ctx context.Context, runID string) ([]*domain.AgentMessage, error)
 	// FailStaleRuns fails runs still pending or running that started before
 	// startedBefore, returning how many it changed.
 	FailStaleRuns(ctx context.Context, startedBefore time.Time, summary string) (int, error)
@@ -28,7 +30,9 @@ type RunFilter struct {
 	TenantID string
 	// Trigger is "auto" or "manual"; empty lists both.
 	Trigger string
-	Limit   int
+	// Limit is the page size (default 50, at most 200); Offset skips rows.
+	Limit  int
+	Offset int
 }
 
 type AgentRunner interface {

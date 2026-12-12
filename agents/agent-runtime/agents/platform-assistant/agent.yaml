@@ -1,0 +1,53 @@
+id: platform-assistant
+version: 1.0.0
+name: Platform Assistant
+purpose: "Answers questions about clusters, apps and costs in the AI sidebar."
+owner: Platform SRE
+kind: llm-agent
+status: draft
+runtime: agent-core
+interface: chat
+aliases: [chat]
+scope: [tenant, platform]
+autonomy: observe
+model:
+  tier: standard
+  needs: [tool-use]
+limits:
+  max_iterations: 8
+tools:
+  - {name: get_cluster_health, access: read}
+  - {name: get_cluster_cost, access: read}
+  - {name: get_node_metrics, access: read}
+  - {name: get_cluster_list, access: read}
+  - {name: get_multi_cluster_overview, access: read}
+  - {name: get_node_pools, access: read}
+  - {name: get_workload_placement, access: read}
+  - {name: get_consolidation_plan, access: read}
+  - {name: get_optimization_status, access: read}
+  - {name: get_resource_optimizer_status, access: read}
+  - {name: get_optimization_report, access: read}
+  - {name: get_pod_metrics, access: read}
+  - {name: get_security_posture, access: read}
+  - {name: get_pipeline_status, access: read}
+  - {name: get_anomaly_events, access: read}
+  - {name: get_scaling_forecasts, access: read}
+  - {name: get_incidents, access: read}
+  - {name: get_node_claims, access: read}
+  - {name: get_scheduling_decisions, access: read}
+  - {name: get_spot_market, access: read}
+  - {name: get_alert_rules, access: read}
+  - {name: get_runbook_execution, access: read}
+  - {name: generate_post_incident_report, access: read}
+  - {name: get_deployment_revisions, access: read}
+  - {name: get_load_test_analysis, access: read}
+  - {name: get_app_profile, access: read}
+  - {name: get_app_advice, access: read}
+  - {name: get_app_live_metrics, access: read}
+  - {name: get_resource_optimizer_recommendations, access: read}
+# A tenant user's chat gets only these; they call app-advisor with the
+# user's own token, so its tenant checks apply.
+tenant_tools: [get_app_profile, get_app_advice, get_app_live_metrics]
+delegates_to: []
+evals:
+  min_score: 0.8

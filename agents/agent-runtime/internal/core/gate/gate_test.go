@@ -31,9 +31,11 @@ func readTool() llm.Tool {
 	})
 }
 
+func noAliases(string) (string, bool) { return "", false }
+
 func newGate(t *testing.T, doc string, catalogue ...llm.Tool) (*Gate, *MemoryRepository) {
 	t.Helper()
-	p := policy.Default()
+	p := policy.Default().WithAgents(map[string]string{"sre-orchestrator": "propose"}, noAliases)
 	if doc != "" {
 		var err error
 		if p, err = policy.Parse([]byte(doc)); err != nil {
@@ -47,7 +49,7 @@ func newGate(t *testing.T, doc string, catalogue ...llm.Tool) (*Gate, *MemoryRep
 	return New(p, repo, catalogue, planners), repo
 }
 
-var sre = Run{ID: "run-1", Agent: "sre_orchestrator", Trigger: "manual"}
+var sre = Run{ID: "run-1", Agent: "sre-orchestrator", Trigger: "manual"}
 
 func proposeDrain(t *testing.T, g *Gate, c *counter, run Run) *domain.Approval {
 	t.Helper()
@@ -143,7 +145,7 @@ func TestRejectExpiryAndTampering(t *testing.T) {
 func TestTenantIsolation(t *testing.T) {
 	c := &counter{}
 	g, _ := newGate(t, "", drainTool(c))
-	a := proposeDrain(t, g, c, Run{ID: "r", Agent: "sre_orchestrator", Trigger: "manual", TenantID: "acme", Tenant: true})
+	a := proposeDrain(t, g, c, Run{ID: "r", Agent: "sre-orchestrator", Trigger: "manual", TenantID: "acme", Tenant: true})
 	other := domain.Approver{ID: "x", Customer: true, TenantID: "globex"}
 	if _, err := g.Approve(context.Background(), other, a.ID, a.PayloadHash, ""); !errors.Is(err, domain.ErrApprovalNotFound) {
 		t.Fatalf("other tenant approve: %v", err)
@@ -166,7 +168,7 @@ func TestDecisions(t *testing.T) {
 	if out := g.Wrap(readTool(), sre).Call(context.Background(), nil); out.Content != "ok" {
 		t.Fatalf("read: %+v", out)
 	}
-	cost := Run{ID: "r", Agent: "cost_optimizer", Trigger: "manual"}
+	cost := Run{ID: "r", Agent: "cost-optimizer", Trigger: "manual"}
 	if out := g.Wrap(drainTool(c), cost).Call(context.Background(), json.RawMessage(`{"node_name":"n1"}`)); !out.IsError || !strings.Contains(out.Content, "denied") {
 		t.Fatalf("observe agent: %+v", out)
 	}
@@ -177,10 +179,10 @@ func TestDecisions(t *testing.T) {
 	if out := g.Wrap(rb, sre).Call(context.Background(), json.RawMessage(`{"namespace":"kube-system","deployment_name":"coredns"}`)); !out.IsError {
 		t.Fatalf("system namespace: %+v", out)
 	}
-	if got := g.Offer("cost_optimizer", []llm.Tool{readTool(), drainTool(c)}); len(got) != 1 {
+	if got := g.Offer("cost-optimizer", []llm.Tool{readTool(), drainTool(c)}); len(got) != 1 {
 		t.Fatalf("observe agent offered %d tools", len(got))
 	}
-	if got := g.Offer("sre_orchestrator", []llm.Tool{readTool(), drainTool(c)}); len(got) != 2 {
+	if got := g.Offer("sre-orchestrator", []llm.Tool{readTool(), drainTool(c)}); len(got) != 2 {
 		t.Fatalf("propose agent offered %d tools", len(got))
 	}
 	if c.n.Load() != 0 {
@@ -220,7 +222,7 @@ func TestRetriedRunDoesNotDuplicateProposals(t *testing.T) {
 	if again.ID != first.ID {
 		t.Fatalf("retry made a second approval: %s vs %s", again.ID, first.ID)
 	}
-	other := proposeDrain(t, g, c, Run{ID: "run-2", Agent: "sre_orchestrator", Trigger: "manual"})
+	other := proposeDrain(t, g, c, Run{ID: "run-2", Agent: "sre-orchestrator", Trigger: "manual"})
 	if other.ID == first.ID {
 		t.Fatal("another run reused the approval")
 	}
@@ -228,5 +230,47 @@ func TestRetriedRunDoesNotDuplicateProposals(t *testing.T) {
 	all, _ := repo.ListApprovals(context.Background(), ports.ApprovalFilter{RunID: sre.ID})
 	if len(all) != 2 {
 		t.Fatalf("run-1 approvals = %d, want 2 (n1 once, n2)", len(all))
+	}
+}
+
+// Once a run has read text that looks written to steer it, a change that the
+// policy would have let through needs a person, who is told why.
+func TestSuspicionTakesAutonomyAway(t *testing.T) {
+	doc := `{"version":1,"autonomy":{"sre-orchestrator":"act"},"rules":[{"name":"ok","effects":["write"],"decision":"allow"}]}`
+	c := &counter{}
+	g, repo := newGate(t, doc, drainTool(c), readTool())
+	run := sre
+	run.Suspicion = &Suspicion{}
+	drain := g.Wrap(drainTool(c), run)
+
+	if out := drain.Call(context.Background(), json.RawMessage(`{"node_name":"n1"}`)); out.IsError || c.n.Load() != 1 {
+		t.Fatalf("before: %+v executed %d", out, c.n.Load())
+	}
+	run.Suspicion.Add("get_incidents")
+	run.Suspicion.Add("get_incidents")
+	if out := drain.Call(context.Background(), json.RawMessage(`{"node_name":"n2"}`)); !strings.Contains(out.Content, "pending_approval") || c.n.Load() != 1 {
+		t.Fatalf("after: %+v executed %d", out, c.n.Load())
+	}
+	list, _ := repo.ListApprovals(context.Background(), ports.ApprovalFilter{})
+	if len(list) != 1 || !strings.Contains(list[0].Reason, "instructions to an AI (from get_incidents)") {
+		t.Fatalf("approvals %+v", list)
+	}
+	if out := g.Wrap(readTool(), run).Call(context.Background(), nil); out.Content != "ok" {
+		t.Fatalf("reading must still work: %+v", out)
+	}
+}
+
+func TestSuspicionNeverLiftsADenial(t *testing.T) {
+	c := &counter{}
+	g, repo := newGate(t, `{"version":1,"autonomy":{"sre-orchestrator":"act"},"rules":[{"name":"no","effects":["write"],"decision":"deny","reason":"never"}]}`, drainTool(c))
+	run := sre
+	run.Suspicion = &Suspicion{}
+	run.Suspicion.Add("get_incidents")
+	out := g.Wrap(drainTool(c), run).Call(context.Background(), json.RawMessage(`{"node_name":"n1"}`))
+	if !out.IsError || !strings.Contains(out.Content, "denied by policy") {
+		t.Fatalf("%+v", out)
+	}
+	if list, _ := repo.ListApprovals(context.Background(), ports.ApprovalFilter{}); len(list) != 0 {
+		t.Fatalf("approvals %+v", list)
 	}
 }

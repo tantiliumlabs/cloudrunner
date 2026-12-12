@@ -605,6 +605,21 @@ func (c *CRClient) ListTenantsByCloudSpace(ctx context.Context, cloudSpaceID str
 	return summaries, nil
 }
 
+// ListAllTenants lists every CloudSpace's Tenant CRs (vClusters). Platform
+// callers only: it has no ownership check, so never put it behind a tenant
+// route.
+func (c *CRClient) ListAllTenants(ctx context.Context) ([]TenantSummary, error) {
+	list, err := c.dynamic.Resource(tenantGVR).Namespace(c.cfg.TenantNamespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("list tenants: %w", err)
+	}
+	summaries := make([]TenantSummary, 0, len(list.Items))
+	for _, item := range list.Items {
+		summaries = append(summaries, summaryFromUnstructured(item, item.GetLabels()[cloudSpaceIDLabel]))
+	}
+	return summaries, nil
+}
+
 // GetTenant fetches a single Tenant CR's status, verifying it actually
 // belongs to cloudSpaceID before returning it -- a caller who owns *a*
 // CloudSpace shouldn't be able to read another CloudSpace's vCluster by

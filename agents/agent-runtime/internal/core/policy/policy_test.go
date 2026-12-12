@@ -5,8 +5,13 @@ import (
 	"testing"
 )
 
+// agentAutonomy stands in for the agents' agent.yaml files.
+var agentAutonomy = map[string]string{"sre-orchestrator": "propose", "incident-responder": "propose", "cost-optimizer": "observe"}
+
+func noAliases(string) (string, bool) { return "", false }
+
 func TestDefaultPolicy(t *testing.T) {
-	p := Default()
+	p := Default().WithAgents(agentAutonomy, noAliases)
 	if p.ApprovalTTL().Hours() != 24 {
 		t.Fatalf("ttl %v", p.ApprovalTTL())
 	}
@@ -15,11 +20,11 @@ func TestDefaultPolicy(t *testing.T) {
 		in   Input
 		want Decision
 	}{
-		{"read allowed", Input{Agent: "cost_optimizer", Tool: "get_cluster_cost", Effect: EffectReadOnly}, Allow},
-		{"observe agent cannot change", Input{Agent: "cost_optimizer", Tool: "drain_node_action", Effect: EffectWrite, Trigger: "manual"}, Deny},
-		{"sre drain needs approval", Input{Agent: "sre_orchestrator", Tool: "drain_node_action", Effect: EffectWrite, Trigger: "manual", Args: map[string]any{"node_name": "n1"}}, RequireApproval},
-		{"auto run drain needs approval", Input{Agent: "sre_orchestrator", Tool: "drain_node_action", Effect: EffectWrite, Trigger: "auto"}, RequireApproval},
-		{"system namespace denied", Input{Agent: "incident_responder", Tool: "rollback_deployment", Effect: EffectWrite, Trigger: "manual", Args: map[string]any{"namespace": "kube-system"}}, Deny},
+		{"read allowed", Input{Agent: "cost-optimizer", Tool: "get_cluster_cost", Effect: EffectReadOnly}, Allow},
+		{"observe agent cannot change", Input{Agent: "cost-optimizer", Tool: "drain_node_action", Effect: EffectWrite, Trigger: "manual"}, Deny},
+		{"sre drain needs approval", Input{Agent: "sre-orchestrator", Tool: "drain_node_action", Effect: EffectWrite, Trigger: "manual", Args: map[string]any{"node_name": "n1"}}, RequireApproval},
+		{"auto run drain needs approval", Input{Agent: "sre-orchestrator", Tool: "drain_node_action", Effect: EffectWrite, Trigger: "auto"}, RequireApproval},
+		{"system namespace denied", Input{Agent: "incident-responder", Tool: "rollback_deployment", Effect: EffectWrite, Trigger: "manual", Args: map[string]any{"namespace": "kube-system"}}, Deny},
 		{"unknown agent falls back to observe", Input{Agent: "new_agent", Tool: "x", Effect: EffectWrite}, Deny},
 	}
 	for _, c := range cases {
@@ -85,5 +90,30 @@ func TestParseRejectsBadDocuments(t *testing.T) {
 		if _, err := Parse([]byte(doc)); err == nil {
 			t.Errorf("accepted %s", doc)
 		}
+	}
+}
+
+// The policy document overrides agent.yaml, and an earlier ID in it still
+// applies to the agent.
+func TestWithAgents(t *testing.T) {
+	p, err := Parse([]byte(`{"version":1,"autonomy":{"default":"observe","sre_orchestrator":"observe"},"rules":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := func(id string) (string, bool) {
+		if id == "sre_orchestrator" {
+			return "sre-orchestrator", true
+		}
+		return "", false
+	}
+	p = p.WithAgents(agentAutonomy, old)
+	if got := p.AutonomyFor("sre-orchestrator"); got != Observe {
+		t.Errorf("policy file should win: %s", got)
+	}
+	if got := p.AutonomyFor("incident-responder"); got != Propose {
+		t.Errorf("agent.yaml default: %s", got)
+	}
+	if got := p.AutonomyFor("someone-else"); got != Observe {
+		t.Errorf("unknown agent: %s", got)
 	}
 }

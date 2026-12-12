@@ -258,7 +258,7 @@ func (rt *Router) Setup() chi.Router {
 	}
 
 	// AI credential resolution -- called by every AI-consuming service
-	// (app-advisor-srv, agent-runtime, recommendation-agent-srv,
+	// (app-advisor-srv, agent-runtime,
 	// kubeopera-ai, the frontend chat route) on every AI call, so this is
 	// registered unconditionally rather than gated behind an optional
 	// feature flag the way registryHandler is.

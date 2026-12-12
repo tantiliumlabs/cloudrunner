@@ -87,6 +87,7 @@ func NewMonitoringMetricsService(prom ports.MetricsQuerier, pods ports.HostPodLi
 type metricsSelectors struct {
 	ingress string
 	network string
+	pods    string
 }
 
 // Metrics reports a cloudspace (or one environment, or one app) over rangeKey.
@@ -160,10 +161,28 @@ func (s *MonitoringMetricsService) Metrics(ctx context.Context, tenantID, cloudS
 // resolve checks environment and app against the cloudspace and returns the
 // label matchers. A nil selector means there is nothing to query yet.
 func (s *MonitoringMetricsService) resolve(ctx context.Context, tenantID, cloudSpaceID, environment, appID string) (MonitoringScope, *metricsSelectors, error) {
-	scope := MonitoringScope{Environment: environment, AppID: appID}
-	vcs, err := s.pods.VClusterNamespaces(ctx, cloudSpaceID)
+	t, err := resolveMonitoringTarget(ctx, s.pods, s.apps, tenantID, cloudSpaceID, environment, appID)
+	if err != nil || len(t.namespaces) == 0 {
+		return t.scope, nil, err
+	}
+	sel := selectorsFor(t.namespaces, t.virtualNS)
+	return t.scope, &sel, nil
+}
+
+// monitoringTarget is what a tenant may read: host namespaces (none when no
+// environment is ready yet) and, for one app, its namespace in its vCluster.
+type monitoringTarget struct {
+	scope      MonitoringScope
+	namespaces []string
+	virtualNS  string
+}
+
+// resolveMonitoringTarget checks environment and app against the cloudspace.
+func resolveMonitoringTarget(ctx context.Context, pods ports.HostPodLister, apps ports.AppRepository, tenantID, cloudSpaceID, environment, appID string) (monitoringTarget, error) {
+	t := monitoringTarget{scope: MonitoringScope{Environment: environment, AppID: appID}}
+	vcs, err := pods.VClusterNamespaces(ctx, cloudSpaceID)
 	if err != nil {
-		return scope, nil, fmt.Errorf("list environments: %w", err)
+		return t, fmt.Errorf("list environments: %w", err)
 	}
 	namespaces := make([]string, 0, len(vcs))
 	byCR := map[string]string{}
@@ -173,36 +192,28 @@ func (s *MonitoringMetricsService) resolve(ctx context.Context, tenantID, cloudS
 	}
 	if environment != "" {
 		if !containsString(namespaces, environment) {
-			return scope, nil, ErrUnknownEnvironment
+			return t, ErrUnknownEnvironment
 		}
 		namespaces = []string{environment}
 	}
-
-	var virtualNS string
 	if appID != "" {
-		app, err := s.apps.FindByID(ctx, appID, tenantID)
-		if err != nil || app == nil || app.CloudSpaceID != cloudSpaceID {
-			return scope, nil, ErrUnknownApp
+		app, err := apps.FindByID(ctx, appID, tenantID)
+		if err != nil || app == nil || app.CloudSpaceID != cloudSpaceID || app.Namespace == "" {
+			return t, ErrUnknownApp
 		}
-		scope.AppName = app.Name
-		virtualNS = app.Namespace
-		if virtualNS == "" {
-			return scope, nil, ErrUnknownApp
-		}
+		t.scope.AppName = app.Name
+		t.virtualNS = app.Namespace
 		// Narrow to the app's own environment when it is pinned to one.
 		if host, ok := byCR[app.TenantCRName]; ok && app.TenantCRName != "" {
 			if environment != "" && environment != host {
-				return scope, nil, ErrUnknownApp
+				return t, ErrUnknownApp
 			}
 			namespaces = []string{host}
-			scope.Environment = host
+			t.scope.Environment = host
 		}
 	}
-	if len(namespaces) == 0 {
-		return scope, nil, nil
-	}
-	sel := selectorsFor(namespaces, virtualNS)
-	return scope, &sel, nil
+	t.namespaces = namespaces
+	return t, nil
 }
 
 // selectorsFor pins host namespaces, and with virtualNS set, the synced objects
@@ -213,11 +224,13 @@ func selectorsFor(hostNamespaces []string, virtualNS string) metricsSelectors {
 	sel := metricsSelectors{
 		ingress: "exported_namespace=~" + ns,
 		network: `namespace=~` + ns + `,interface="eth0"`,
+		pods:    "namespace=~" + ns,
 	}
 	if virtualNS != "" {
 		synced := strconv.Quote(".+-x-" + regexp.QuoteMeta(virtualNS) + "-x-.+")
 		sel.ingress += ",ingress=~" + synced
 		sel.network += ",pod=~" + synced
+		sel.pods += ",pod=~" + synced
 	}
 	return sel
 }
