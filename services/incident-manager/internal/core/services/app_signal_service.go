@@ -224,10 +224,11 @@ func changeMessage(c *domain.AppChange) string {
 	return msg
 }
 
-// signalCategory is performance for an SLO burn (the app may be up but slow
-// or failing some requests), pod_crash for the pod-level signals.
+// signalCategory is performance for an SLO burn and most alert rules (the app
+// may be up but slow or failing some requests), pod_crash for the rest.
 func signalCategory(kind string) domain.IncidentCategory {
-	if kind == "slo_burn" {
+	switch kind {
+	case "slo_burn", "alert_error_rate", "alert_latency_p95", "alert_cpu", "alert_memory":
 		return domain.CategoryPerformance
 	}
 	return domain.CategoryPodCrash
@@ -247,6 +248,19 @@ func signalTitle(appName, kind string) string {
 		return appName + "'s last run failed"
 	case "slo_burn":
 		return appName + " is using its error budget too fast"
+	// The tenant's own alert rules.
+	case "alert_app_down":
+		return appName + " isn't answering"
+	case "alert_error_rate":
+		return appName + " is failing requests"
+	case "alert_latency_p95":
+		return appName + " is slow"
+	case "alert_cpu":
+		return appName + " is close to its CPU limit"
+	case "alert_memory":
+		return appName + " is close to its memory limit"
+	case "alert_restarts":
+		return appName + " keeps restarting"
 	}
 	return appName + ": " + strings.ReplaceAll(kind, "_", " ")
 }

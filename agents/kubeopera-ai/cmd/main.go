@@ -66,6 +66,8 @@ type AnomalyMessage struct {
 	ZScore    float64 `json:"z_score"`
 	Baseline  float64 `json:"baseline"`
 	Severity  string  `json:"severity"`
+	Namespace string  `json:"namespace,omitempty"`
+	Resource  string  `json:"resource,omitempty"`
 	Message   string  `json:"message"`
 }
 
@@ -146,9 +148,11 @@ func (a *Agent) request(ctx context.Context, systemPrompt string, msgs []llm.Mes
 	return req, nil
 }
 
-// send makes a single model call with one user message and returns the text.
-func (a *Agent) send(ctx context.Context, systemPrompt, userMsg string) (string, error) {
-	req, err := a.request(ctx, systemPrompt, []llm.Message{llm.UserText(userMsg)})
+// send makes a single model call about data and returns the text. The data is
+// what kubectl, Prometheus or a load test printed, so it is marked as
+// untrusted: it holds names and messages that workloads choose.
+func (a *Agent) send(ctx context.Context, systemPrompt, data string) (string, error) {
+	req, err := a.request(ctx, systemPrompt+"\n\n"+llm.UntrustedRule, []llm.Message{llm.UserText(llm.Untrusted("cluster", data))})
 	if err != nil {
 		return "", err
 	}
@@ -167,13 +171,10 @@ func (a *Agent) send(ctx context.Context, systemPrompt, userMsg string) (string,
 func (a *Agent) AnalyzeHealth(ctx context.Context) (*HealthAnalysis, error) {
 	slog.Info("gathering cluster data", "namespace", a.namespace)
 
-	nodesOut, _ := a.runKubectl(ctx, "get", "nodes", "-o", "json")
-	podsOut, _ := a.runKubectl(ctx, "get", "pods", "-n", a.namespace, "-o", "json")
-	eventsOut, _ := a.runKubectl(ctx, "get", "events", "-n", a.namespace, "--sort-by=.lastTimestamp", "-o", "json")
-	topOut, _ := a.runKubectl(ctx, "top", "pods", "-n", a.namespace)
-
-	userMsg := fmt.Sprintf("Kubernetes Cluster State:\n\nNODES:\n%s\n\nPODS in %s:\n%s\n\nRECENT EVENTS:\n%s\n\nRESOURCE USAGE:\n%s",
-		nodesOut, a.namespace, podsOut, eventsOut, topOut)
+	userMsg, err := a.clusterState(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	system := `You are an expert Kubernetes SRE. Analyze the cluster data and respond ONLY with valid JSON:
 {
@@ -217,13 +218,15 @@ func (a *Agent) OptimizeResources(ctx context.Context) (*OptimizationResult, err
 	memMetrics, _ := a.queryPrometheus(ctx, fmt.Sprintf(
 		`avg_over_time(container_memory_usage_bytes{namespace="%s"}[7d:])`, a.namespace))
 
-	userMsg := fmt.Sprintf("Deployment Configuration:\n%s\n\nCPU Metrics (7-day avg):\n%s\n\nMemory Metrics (7-day avg):\n%s\n\nRules: actual 60-80%% of requests; limits 1.5-2x requests; +20%% buffer to avg.",
+	userMsg := fmt.Sprintf("Deployment Configuration:\n%s\n\nCPU Metrics (7-day avg):\n%s\n\nMemory Metrics (7-day avg):\n%s",
 		deploymentsOut, cpuMetrics, memMetrics)
 
 	system := `You are a Kubernetes FinOps expert. Analyze resource usage and provide:
 1. Requests/limits vs actual usage comparison
 2. Over/under-provisioned workloads with $$ estimates
 3. Specific kubectl patch commands
+
+Rules: actual usage 60-80% of requests; limits 1.5-2x requests; +20% buffer to the average.
 Format as a clear Markdown report.`
 
 	resp, err := a.send(ctx, system, userMsg)
@@ -271,51 +274,6 @@ Format as Markdown.`
 	return &LoadTestResult{Analysis: resp, ResultsPath: resultsPath, GeneratedAt: time.Now().UTC()}, nil
 }
 
-// InteractiveTroubleshoot runs a multi-turn conversation with kubectl + Prometheus tools.
-func (a *Agent) InteractiveTroubleshoot(ctx context.Context, userQuery string) (string, error) {
-	type kubectlInput struct {
-		Args []string `json:"args" jsonschema:"description=kubectl arguments as an array of strings (no shell),required"`
-	}
-	type promInput struct {
-		Query string `json:"query" jsonschema:"description=PromQL expression,required"`
-	}
-	kubectl, err := llm.NewTool("execute_kubectl", "Run a kubectl command. Pass args as an array — no shell interpolation.",
-		func(ctx context.Context, in kubectlInput) (string, error) {
-			out, err := a.runKubectl(ctx, in.Args...)
-			if err != nil {
-				return "", fmt.Errorf("%s\noutput: %s", err, out)
-			}
-			return out, nil
-		})
-	if err != nil {
-		return "", err
-	}
-	prom, err := llm.NewTool("query_prometheus", "Run a PromQL instant query via the apm-gateway",
-		func(ctx context.Context, in promInput) (string, error) {
-			return a.queryPrometheus(ctx, in.Query)
-		})
-	if err != nil {
-		return "", err
-	}
-	// kubectl takes arbitrary arguments, so it can change the cluster.
-	tools := []llm.Tool{llm.WithEffect(kubectl, llm.EffectWrite), prom}
-
-	system := `You are an expert Kubernetes SRE assistant. Use tools to gather data, then provide clear actionable advice with kubectl commands to fix issues. Be concise.`
-
-	req, err := a.request(ctx, system, []llm.Message{llm.UserText(userQuery)})
-	if err != nil {
-		return "", err
-	}
-	res, err := llm.RunLoop(ctx, a.gateway, req, tools, llm.LoopConfig{MaxIterations: 10}, nil)
-	if err != nil {
-		return "", err
-	}
-	if res.Stop == llm.StopRefusal {
-		return "", llm.ErrRefused
-	}
-	return res.Text(), nil
-}
-
 // ─── Continuous monitoring with RabbitMQ publishing ──────────────────────────
 
 func (a *Agent) RunContinuousMonitoring(ctx context.Context, interval time.Duration, amqpURL string) {
@@ -326,6 +284,8 @@ func (a *Agent) RunContinuousMonitoring(ctx context.Context, interval time.Durat
 		publisher = rabbitmq.NewAnomalyPublisher(amqpURL)
 		defer publisher.Close()
 	}
+
+	dedupe := issueDedupe{every: time.Hour}
 
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
@@ -341,26 +301,18 @@ func (a *Agent) RunContinuousMonitoring(ctx context.Context, interval time.Durat
 
 		// Publish critical/warning issues to k8s.anomalies to feed the existing
 		// anomaly-detector → incident-manager → agent-runtime pipeline.
-		if publisher != nil && result.HealthScore < 70 {
+		if publisher != nil && result.HealthScore < healthyScore {
 			published := 0
-			for _, issue := range result.Issues {
-				if issue.Severity == "info" {
+			for _, msg := range anomalies(result, a.namespace) {
+				if !dedupe.allow(msg, time.Now()) {
 					continue
 				}
-				msg := AnomalyMessage{
-					ClusterID: a.namespace,
-					Metric:    issue.Component,
-					Value:     float64(100 - result.HealthScore),
-					ZScore:    3.0,
-					Baseline:  float64(result.HealthScore),
-					Severity:  issue.Severity,
-					Message:   issue.Description,
-				}
 				body, _ := json.Marshal(msg)
-				if err := publisher.Publish(ctx, "kubeopera-ai."+issue.Severity, body); err != nil {
+				if err := publisher.Publish(ctx, "anomaly."+msg.Severity, body); err != nil {
 					slog.Warn("publish anomaly event", "err", err)
 					continue
 				}
+				dedupe.mark(msg, time.Now())
 				published++
 			}
 			slog.Info("published anomaly events", "count", published)
@@ -401,6 +353,8 @@ func (a *Agent) router(jwtAuth *authMiddleware.JWTAuth) http.Handler {
 
 	r.Group(func(r chi.Router) {
 		r.Use(authMiddleware.RequireAuth(jwtAuth))
+		// Everything here is about the platform, and most of it costs money.
+		r.Use(authMiddleware.RequireNonCustomer)
 
 		r.Get("/api/v1/status", func(w http.ResponseWriter, r *http.Request) {
 			a.mu.RLock()
@@ -442,22 +396,6 @@ func (a *Agent) router(jwtAuth *authMiddleware.JWTAuth) http.Handler {
 				return
 			}
 			writeJSON(w, http.StatusOK, result)
-		})
-
-		r.Post("/api/v1/troubleshoot", func(w http.ResponseWriter, r *http.Request) {
-			var body struct {
-				Query string `json:"query"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Query == "" {
-				writeError(w, http.StatusBadRequest, "query required")
-				return
-			}
-			answer, err := a.InteractiveTroubleshoot(r.Context(), body.Query)
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]string{"answer": answer})
 		})
 	})
 

@@ -44,6 +44,14 @@ func main() {
 		}
 		helmclient.AllowedIngressNamespaces = namespaces
 	}
+	// Source ranges that may too: the nodes, when the ingress controller runs
+	// on the host network.
+	cidrs, err := helmclient.ParseCIDRs(os.Getenv("TENANT_INGRESS_CIDRS"))
+	if err != nil {
+		ctrl.Log.Error(err, "TENANT_INGRESS_CIDRS")
+		os.Exit(1)
+	}
+	helmclient.AllowedIngressCIDRs = cidrs
 
 	restConfig := ctrl.GetConfigOrDie()
 

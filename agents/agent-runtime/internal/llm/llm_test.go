@@ -109,7 +109,7 @@ func TestRunLoopRunsToolsInParallelAndKeepsOrder(t *testing.T) {
 		t.Fatalf("tool calls did not overlap (peak %d)", peak)
 	}
 	results := m.Requests[1].Messages[2].Parts
-	if len(results) != 3 || results[0].ToolResult.CallID != "a" || results[1].ToolResult.Content != `{"n":2}` {
+	if len(results) != 3 || results[0].ToolResult.CallID != "a" || !strings.Contains(results[1].ToolResult.Content, "\n{\"n\":2}\n") {
 		t.Fatalf("results out of order: %+v", results)
 	}
 	if !results[2].ToolResult.IsError || !strings.Contains(results[2].ToolResult.Content, "unknown tool") {
@@ -152,10 +152,10 @@ func TestRunLoopTruncatesLargeOutputAndRecoversPanics(t *testing.T) {
 		t.Fatal(err)
 	}
 	parts := m.Requests[1].Messages[2].Parts
-	if c := parts[0].ToolResult.Content; !strings.HasPrefix(c, "ééééé\n[output truncated]") {
+	if c := parts[0].ToolResult.Content; !strings.Contains(c, "\nééééé\n[output truncated]\n") {
 		t.Fatalf("truncation: %q", c)
 	}
-	if !parts[1].ToolResult.IsError || !strings.HasPrefix(parts[1].ToolResult.Content, "error: tool") {
+	if !parts[1].ToolResult.IsError || !strings.Contains(parts[1].ToolResult.Content, "\nerror: tool") {
 		t.Fatalf("panic not recovered: %+v", parts[1].ToolResult)
 	}
 }

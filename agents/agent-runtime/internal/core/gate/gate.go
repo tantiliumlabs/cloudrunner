@@ -14,6 +14,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,6 +37,39 @@ type Run struct {
 	TenantID string
 	Trigger  string // "auto" or "manual"
 	Tenant   bool   // a tenant-triggered run (scope "tenant")
+	// Suspicion collects what the run has read that looked like an attempt to
+	// steer it; nil means nobody is collecting.
+	Suspicion *Suspicion
+}
+
+// Suspicion records the tools of one run whose output looked written to steer
+// the agent. From then on the gate lets no change run without a person, and
+// tells that person why to look twice.
+type Suspicion struct {
+	mu    sync.Mutex
+	tools []string
+}
+
+// Add records a source: a tool's name, or "the anomaly report".
+func (s *Suspicion) Add(source string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !slices.Contains(s.tools, source) {
+		s.tools = append(s.tools, source)
+	}
+}
+
+// Warning is what an approver should know; empty when nothing was found.
+func (s *Suspicion) Warning() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.tools) == 0 {
+		return ""
+	}
+	return "Warning: before proposing this, the agent read text that looks like instructions to an AI (from " + strings.Join(s.tools, ", ") + "). Check the change is really needed."
 }
 
 // Gate decides and records tool calls.
@@ -118,6 +154,10 @@ func (t *gated) Call(ctx context.Context, input json.RawMessage) llm.ToolOutput 
 		return llm.ToolOutput{Content: "error: input is not valid JSON", IsError: true}
 	}
 	res := t.gate.evaluate(t.run, name, t.Effect(), canon)
+	if w := t.run.Suspicion.Warning(); w != "" && t.Effect() != llm.EffectReadOnly && res.Decision != policy.Deny {
+		res.Decision = policy.RequireApproval
+		res.Reason = w + " " + res.Reason
+	}
 	switch res.Decision {
 	case policy.Allow:
 		return t.Tool.Call(ctx, json.RawMessage(canon))

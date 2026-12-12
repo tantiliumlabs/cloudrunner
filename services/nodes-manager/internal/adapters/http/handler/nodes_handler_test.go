@@ -169,3 +169,45 @@ func TestAgentRuntimeMayOnlyDrain(t *testing.T) {
 		t.Errorf("another service's token: %d, want 403", c)
 	}
 }
+
+// Plimsoll's service token reads capacity, and can do nothing else here.
+func TestPlimsollMayOnlyUseCapacity(t *testing.T) {
+	srv := server(t)
+	send := func(method, path, userID, userType string) int {
+		s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			"user_id": userID, "email": userID + "@system.internal", "user_type": userType, "role": "service",
+			"exp": time.Now().Add(time.Hour).Unix(),
+		}).SignedString([]byte(secret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("Authorization", "Bearer "+s)
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, req)
+		return w.Code
+	}
+	const snap = "/api/v1/capacity/clusters/c1/snapshot"
+	for _, c := range []struct {
+		method, path, user, kind string
+		want                     int
+	}{
+		{"GET", "/api/v1/capacity/clusters", "plimsoll", "service", 200},
+		{"GET", snap, "plimsoll", "service", 200},
+		{"GET", snap, "u1", "super_admin", 200},
+		{"GET", "/api/v1/capacity/clusters/nope/snapshot", "plimsoll", "service", 404},
+		{"GET", "/api/v1/capacity/clusters/c1/headroom", "plimsoll", "service", 200},
+		{"GET", "/api/v1/capacity/clusters/c1/headroom", "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime", "service", 403},
+		{"PUT", "/api/v1/capacity/clusters/c1/headroom/nodegroup/x", "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime", "service", 403},
+		{"PUT", "/api/v1/capacity/clusters/c1/headroom/nodegroup/x", "u1", "customer", 403},
+		{"GET", snap, "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime", "service", 403},
+		{"GET", snap, "plimsoll", "customer", 403}, // a person can't claim its name
+		{"GET", "/api/v1/clusters/c1/nodes", "plimsoll", "service", 403},
+		{"POST", "/api/v1/clusters/c1/nodes/w1/drain", "plimsoll", "service", 403},
+		{"DELETE", "/api/v1/karpenter/clusters/c1/nodepools/x", "plimsoll", "service", 403},
+	} {
+		if got := send(c.method, c.path, c.user, c.kind); got != c.want {
+			t.Errorf("%s %s as %s/%s: %d, want %d", c.method, c.path, c.user, c.kind, got, c.want)
+		}
+	}
+}

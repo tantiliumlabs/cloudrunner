@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strconv"
 
@@ -533,16 +534,48 @@ func NewDrainNodeTool(urls *ServiceURLs) (llm.Tool, error) {
 	)
 }
 
+type DeploymentRevisionsParams struct {
+	Namespace      string `json:"namespace"       jsonschema:"description=The app's vCluster namespace on the host cluster (vcluster-...),required"`
+	DeploymentName string `json:"deployment_name" jsonschema:"description=The app's name,required"`
+}
+
+func NewDeploymentRevisionsTool(urls *ServiceURLs) (llm.Tool, error) {
+	return llm.NewTool[DeploymentRevisionsParams](
+		"get_deployment_revisions",
+		"List the versions of a customer's app, newest first: revision number, image and when it was deployed. Use it to pick the revision for rollback_deployment",
+		func(ctx context.Context, p DeploymentRevisionsParams) (string, error) {
+			q := url.Values{"namespace": {p.Namespace}, "deployment_name": {p.DeploymentName}}
+			return urls.kubeOperaInternal(http.MethodGet, "/deployments/revisions?"+q.Encode(), nil)
+		},
+	)
+}
+
 type RollbackDeploymentParams struct {
-	Namespace      string `json:"namespace"       jsonschema:"description=Kubernetes namespace,required"`
-	DeploymentName string `json:"deployment_name" jsonschema:"description=Deployment name to restart,required"`
+	Namespace      string `json:"namespace"       jsonschema:"description=The app's vCluster namespace on the host cluster (vcluster-...),required"`
+	DeploymentName string `json:"deployment_name" jsonschema:"description=The app's name,required"`
+	Revision       int    `json:"revision"        jsonschema:"description=The revision to go back to; from get_deployment_revisions,required"`
 }
 
 func NewRollbackDeploymentTool(urls *ServiceURLs) (llm.Tool, error) {
 	return llm.NewTool[RollbackDeploymentParams](
 		"rollback_deployment",
-		"Restart a Kubernetes deployment's rollout: its pods are replaced one by one with the same spec and images. Use it to recover pods stuck in a bad state; it does NOT revert to an older image or revision",
+		"Put a customer's app back to an earlier version: that revision's image, port, environment variables and resources. Use it when a new version caused the problem; call get_deployment_revisions first. It does not work on the platform's own services, which are deployed from Git",
 		func(ctx context.Context, p RollbackDeploymentParams) (string, error) {
+			return urls.rollbackDeployment(p, false)
+		},
+	)
+}
+
+type RestartDeploymentParams struct {
+	Namespace      string `json:"namespace"       jsonschema:"description=Kubernetes namespace,required"`
+	DeploymentName string `json:"deployment_name" jsonschema:"description=Deployment name to restart,required"`
+}
+
+func NewRestartDeploymentTool(urls *ServiceURLs) (llm.Tool, error) {
+	return llm.NewTool[RestartDeploymentParams](
+		"restart_deployment",
+		"Restart one of the platform's deployments: its pods are replaced one by one with the same version. Use it to recover pods stuck in a bad state",
+		func(ctx context.Context, p RestartDeploymentParams) (string, error) {
 			return urls.restartDeployment(p, false)
 		},
 	)
@@ -684,7 +717,9 @@ func BuildAllTools(urls *ServiceURLs) ([]llm.Tool, error) {
 		NewRunbookExecutionTool,
 		NewGeneratePIRTool,
 		NewDrainNodeTool,
+		NewDeploymentRevisionsTool,
 		NewRollbackDeploymentTool,
+		NewRestartDeploymentTool,
 		NewLoadTestAnalysisTool,
 		NewGetAppProfileTool,
 		NewGetAppAdviceTool,

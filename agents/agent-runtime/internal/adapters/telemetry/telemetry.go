@@ -68,11 +68,12 @@ func tracer() trace.Tracer { return otel.Tracer(instrumentation) }
 
 // AgentSpan describes an agent invocation.
 type AgentSpan struct {
-	Agent   string
-	RunID   string // also the conversation id; empty for chat
-	Tenant  string
-	Trigger string
-	Attempt int
+	Agent        string // the agent's ID from its agent.yaml
+	AgentVersion string
+	RunID        string // also the conversation id; empty for chat
+	Tenant       string
+	Trigger      string
+	Attempt      int
 }
 
 // StartAgent opens the invoke_agent span for a run or chat turn. End it with
@@ -81,9 +82,13 @@ func StartAgent(ctx context.Context, a AgentSpan) (context.Context, trace.Span) 
 	attrs := []attribute.KeyValue{
 		attribute.String("gen_ai.operation.name", "invoke_agent"),
 		attribute.String("gen_ai.agent.name", a.Agent),
+		attribute.String("gen_ai.agent.id", a.Agent),
+	}
+	if a.AgentVersion != "" {
+		attrs = append(attrs, attribute.String("tantilium.agent.version", a.AgentVersion))
 	}
 	if a.RunID != "" {
-		attrs = append(attrs, attribute.String("gen_ai.agent.id", a.RunID), attribute.String("gen_ai.conversation.id", a.RunID))
+		attrs = append(attrs, attribute.String("gen_ai.conversation.id", a.RunID))
 	}
 	if a.Tenant != "" {
 		attrs = append(attrs, attribute.String("tantilium.tenant_id", a.Tenant))
@@ -108,6 +113,12 @@ func EndAgent(span trace.Span, res *llm.LoopResult, err error) {
 	}
 	setError(span, err)
 	span.End()
+}
+
+// MarkSuspicious records on an invoke_agent span that the agent read text
+// that looked written to steer it.
+func MarkSuspicious(span trace.Span) {
+	span.SetAttributes(attribute.Bool("tantilium.agent.suspicious_input", true))
 }
 
 // ObserveModel is the router's Observe hook: one chat span per model call.

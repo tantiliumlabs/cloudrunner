@@ -168,7 +168,7 @@ func metricToCategory(metric string) domain.IncidentCategory {
 	switch metric {
 	case "cpu_usage_pct", "memory_usage_pct", "apiserver_latency_ms":
 		return domain.CategoryPerformance
-	case "crash_loop_count", "failed_pod_count":
+	case "crash_loop_count", "failed_pod_count", "unstartable_pod_count", "pending_pod_count":
 		return domain.CategoryPodCrash
 	case "ready_node_count":
 		return domain.CategoryNodeFailure

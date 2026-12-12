@@ -90,7 +90,7 @@ func (t *AnomalyTrigger) Handle(ctx context.Context, ev *domain.AnomalyEvent) (A
 func clip(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > n {
-		s = s[:n] + "…"
+		s = strings.ToValidUTF8(s[:n], "") + "…"
 	}
 	return s
 }

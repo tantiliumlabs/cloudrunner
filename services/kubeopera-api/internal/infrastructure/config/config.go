@@ -127,10 +127,20 @@ type Config struct {
 	// from named queries pinned to the tenant's namespaces, e.g.
 	// http://kube-prometheus-stack-prometheus.monitoring:9090.
 	PrometheusURL string
+	// LokiURL, when set, serves GET /cloudspaces/{id}/monitoring/logs, pinned
+	// to the tenant's namespaces, e.g. http://loki.monitoring:3100.
+	LokiURL string
 	// AppSLOs "on" serves tenant SLOs, samples them hourly and sends burn
 	// alerts (as incidents when APP_HEALTH_SIGNALS is on, and by email via
 	// XENIA_BASE_URL). Without PROMETHEUS_URL only address checks count.
 	AppSLOs string
+	// AppAlerts "on" serves tenant alert rules and channels and checks the
+	// rules every minute. Without PROMETHEUS_URL only app_down is checked,
+	// and without an email sender there are no email channels.
+	AppAlerts string
+	// AlertChannelKey (32 bytes in base64) encrypts Slack and webhook URLs.
+	// Empty leaves those two kinds of channel off.
+	AlertChannelKey string
 	// New environments' vCluster control-plane size and the allowance for
 	// their own pods (Flux, KEDA, DNS) counted against an app quota.
 	VClusterControlPlaneCPU    string
@@ -261,7 +271,10 @@ func Load() (*Config, error) {
 		VClusterSystemCPU:          getEnv("VCLUSTER_SYSTEM_CPU", "750m"),
 		VClusterSystemMemory:       getEnv("VCLUSTER_SYSTEM_MEMORY", "768Mi"),
 		PrometheusURL:              getEnv("PROMETHEUS_URL", ""),
+		LokiURL:                    getEnv("LOKI_URL", ""),
 		AppSLOs:                    getEnv("APP_SLOS", ""),
+		AppAlerts:                  getEnv("APP_ALERTS", ""),
+		AlertChannelKey:            getEnv("ALERT_CHANNEL_KEY", ""),
 		CostMeterIntervalSecs:      getEnvInt("COST_METER_INTERVAL_SECS", 300),
 		IncidentManagerBaseURL:     getEnv("INCIDENT_MANAGER_BASE_URL", ""),
 		CicdGatewayBaseURL:         getEnv("CICD_GATEWAY_BASE_URL", "http://localhost:8087"),

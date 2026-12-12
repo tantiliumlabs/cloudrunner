@@ -26,9 +26,12 @@ import (
 )
 
 const (
-	coreGroup    = "karpenter.sh"
-	coreVersion  = "v1"
-	fieldManager = "kubeopera-nodes-manager"
+	coreGroup   = "karpenter.sh"
+	coreVersion = "v1"
+	// EKS Auto Mode is Karpenter run by AWS: the same NodePools, but its
+	// NodeClass is in this group.
+	eksAutoModeGroup = "eks.amazonaws.com"
+	fieldManager     = "kubeopera-nodes-manager"
 	// How long a discovery result is trusted before asking the API server
 	// again (CRDs get installed/removed rarely).
 	discoveryTTL = 2 * time.Minute
@@ -102,7 +105,7 @@ func (c *Client) discover() entity.KarpenterStatus {
 		return st
 	}
 	for _, g := range groups.Groups {
-		if !strings.Contains(g.Name, "karpenter") {
+		if !strings.Contains(g.Name, "karpenter") && g.Name != eksAutoModeGroup {
 			continue
 		}
 		if g.Name == coreGroup {
@@ -135,7 +138,7 @@ func (c *Client) discover() entity.KarpenterStatus {
 func guessProvider(kinds []entity.NodeClassKind) string {
 	for _, k := range kinds {
 		switch {
-		case strings.HasSuffix(k.Group, ".aws"):
+		case strings.HasSuffix(k.Group, ".aws"), k.Group == eksAutoModeGroup:
 			return "aws"
 		case strings.Contains(k.Group, "azure"):
 			return "azure"

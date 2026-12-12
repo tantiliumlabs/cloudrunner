@@ -1,0 +1,29 @@
+id: app-advisor
+version: 1.0.0
+name: App Advisor
+purpose: "Reviews the health of your applications and recommends improvements."
+owner: Platform SRE
+kind: llm-agent
+status: draft
+runtime: agent-core
+interface: run
+aliases: [app_advisor]
+scope: [tenant, platform]
+autonomy: observe
+model:
+  tier: standard
+  needs: [tool-use]
+limits:
+  max_iterations: 12
+tools:
+  - {name: get_app_profile, access: read}
+  - {name: get_app_advice, access: read}
+  - {name: get_app_live_metrics, access: read}
+  - {name: get_cluster_health, access: read}
+  - {name: get_pod_metrics, access: read}
+  - {name: get_anomaly_events, access: read}
+delegates_to: []
+evals:
+  min_score: 0.8
+ui:
+  example: "How healthy are my applications?"

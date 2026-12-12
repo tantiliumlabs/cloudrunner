@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"sync"
 	"time"
 
@@ -29,6 +28,7 @@ type ObservabilityService struct {
 	publisher      ports.TelemetryPublisher
 	discovery      tenantDiscovery
 	monitorURL     string
+	securityURL    string
 	securityAPIKey string
 
 	mu      sync.RWMutex
@@ -43,6 +43,7 @@ func NewObservabilityService(repo ports.TelemetryRepository, publisher ports.Tel
 		publisher:      publisher,
 		discovery:      discovery,
 		monitorURL:     envStr("K8S_MONITOR_BASE_URL", "http://k8s-monitor:8085"),
+		securityURL:    envStr("SECURITY_API_BASE_URL", "http://security-api:8086"),
 		securityAPIKey: envStr("SECURITY_API_KEY", ""),
 		targets:        buildTargets(),
 		client:         &http.Client{Timeout: 10 * time.Second},
@@ -50,7 +51,7 @@ func NewObservabilityService(repo ports.TelemetryRepository, publisher ports.Tel
 }
 
 // RefreshTargets rebuilds the collection target list: the static host-cluster
-// targets plus one k8s-monitor target per tenant's Ready vCluster, keyed by
+// target plus one k8s-monitor target per tenant's Ready vCluster, keyed by
 // namespace -- ClusterID is set to the vCluster namespace so the frontend's
 // existing namespace-based tenant enforcement (tenant-namespaces.ts) applies
 // unchanged, no parallel cluster-id-keyed authorization needed. Discovery
@@ -96,15 +97,8 @@ func (s *ObservabilityService) CollectAll(ctx context.Context) error {
 func (s *ObservabilityService) collect(ctx context.Context, target ports.CollectionTarget) error {
 	snap := domain.NewTelemetrySnapshot(target.ClusterID, target.Source)
 
-	switch target.Source {
-	case "k8s-monitor":
-		if err := s.scrapeK8sMonitor(ctx, target, snap); err != nil {
-			return err
-		}
-	case "github.com/tantiliumlabs/cloudrunner/services/security-api":
-		if err := s.scrapeSecurityAPI(ctx, target.BaseURL, target.ClusterID, snap); err != nil {
-			return err
-		}
+	if err := s.scrapeK8sMonitor(ctx, target, snap); err != nil {
+		return err
 	}
 
 	if err := s.repo.Save(ctx, snap); err != nil {
@@ -128,30 +122,49 @@ func (s *ObservabilityService) scrapeK8sMonitor(ctx context.Context, target port
 		return s.scrapeK8sMonitorNamespace(ctx, target.BaseURL, target.Namespace, snap)
 	}
 
-	var health map[string]interface{}
+	var health struct {
+		HealthScore float64 `json:"healthScore"`
+		NodeStatus  struct {
+			TotalNodes int `json:"totalNodes"`
+			ReadyNodes int `json:"readyNodes"`
+		} `json:"nodeStatus"`
+		PodStatus struct {
+			TotalPods        int      `json:"totalPods"`
+			FailedPods       int      `json:"failedPods"`
+			CrashLoopingPods []string `json:"crashLoopingPods"`
+		} `json:"podStatus"`
+		ControlPlaneStatus struct {
+			APIServerLatency float64 `json:"apiServerLatency"`
+		} `json:"controlPlaneStatus"`
+		ResourceUsage struct {
+			CPU    float64 `json:"clusterCPUUsage"`
+			Memory float64 `json:"clusterMemoryUsage"`
+		} `json:"resourceUsage"`
+	}
 	if err := s.fetchJSON(ctx, target.BaseURL+"/api/health", &health); err != nil {
 		return err
 	}
+	snap.HealthScore = health.HealthScore
+	snap.CPUUsagePct = health.ResourceUsage.CPU
+	snap.MemoryUsagePct = health.ResourceUsage.Memory
+	snap.PodCount = health.PodStatus.TotalPods
+	snap.FailedPodCount = health.PodStatus.FailedPods
+	snap.CrashLoopCount = len(health.PodStatus.CrashLoopingPods)
+	snap.NodeCount = health.NodeStatus.TotalNodes
+	snap.ReadyNodeCount = health.NodeStatus.ReadyNodes
+	snap.APIServerLatencyMs = health.ControlPlaneStatus.APIServerLatency
 
-	if v, ok := health["healthScore"].(float64); ok {
-		snap.HealthScore = v
+	// Cost and the security score are extras: without them the snapshot is
+	// still worth keeping.
+	var rate struct {
+		Hourly float64 `json:"hourly"`
 	}
-	if clusters, ok := health["clusters"].([]interface{}); ok && len(clusters) > 0 {
-		if c, ok := clusters[0].(map[string]interface{}); ok {
-			snap.CPUUsagePct = floatField(c, "cpuUsagePct")
-			snap.MemoryUsagePct = floatField(c, "memoryUsagePct")
-			snap.PodCount = intField(c, "totalPodCount")
-			snap.FailedPodCount = intField(c, "failedPodCount")
-			snap.NodeCount = intField(c, "totalNodeCount")
-			snap.ReadyNodeCount = intField(c, "readyNodeCount")
-			snap.CrashLoopCount = intField(c, "crashLoopCount")
-			snap.APIServerLatencyMs = floatField(c, "apiServerLatencyMs")
-		}
+	if err := s.fetchJSON(ctx, target.BaseURL+"/api/cost/run-rate", &rate); err != nil {
+		slog.Warn("cost unavailable", "err", err)
 	}
-
-	var cost map[string]interface{}
-	if err := s.fetchJSON(ctx, target.BaseURL+"/api/cost", &cost); err == nil {
-		snap.EstimatedCostUSDHr = floatField(cost, "estimatedCostUSDHr")
+	snap.EstimatedCostUSDHr = rate.Hourly
+	if err := s.scrapeSecurityAPI(ctx, s.securityURL, target.ClusterID, snap); err != nil {
+		slog.Warn("security score unavailable", "err", err)
 	}
 	return nil
 }
@@ -193,7 +206,9 @@ func (s *ObservabilityService) scrapeK8sMonitorNamespace(ctx context.Context, ba
 }
 
 func (s *ObservabilityService) scrapeSecurityAPI(ctx context.Context, baseURL, clusterID string, snap *domain.TelemetrySnapshot) error {
-	var summary map[string]interface{}
+	var summary struct {
+		OverallScore float64 `json:"overall_score"`
+	}
 	headers := map[string]string{}
 	if s.securityAPIKey != "" {
 		headers["X-API-Key"] = s.securityAPIKey
@@ -205,9 +220,7 @@ func (s *ObservabilityService) scrapeSecurityAPI(ctx context.Context, baseURL, c
 	if err := s.fetchJSON(ctx, baseURL+"/api/v1/posture/summary?clusterId="+url.QueryEscape(clusterID), &summary, headers); err != nil {
 		return err
 	}
-	if v, ok := summary["overallScore"].(float64); ok {
-		snap.SecurityScore = v
-	}
+	snap.SecurityScore = summary.OverallScore
 	return nil
 }
 
@@ -248,17 +261,14 @@ func (s *ObservabilityService) ClusterIDs(ctx context.Context) ([]string, error)
 	return s.repo.ClusterIDs(ctx)
 }
 
+// buildTargets is the host cluster. One target per cluster, so one snapshot
+// holds everything known about it: the page shows the latest snapshot only.
 func buildTargets() []ports.CollectionTarget {
-	var targets []ports.CollectionTarget
-	monitorURL := envStr("K8S_MONITOR_BASE_URL", "http://k8s-monitor:8085")
-	securityURL := envStr("SECURITY_API_BASE_URL", "http://security-api:8086")
-	clusterID := envStr("DEFAULT_CLUSTER_ID", "default")
-
-	targets = append(targets,
-		ports.CollectionTarget{ClusterID: clusterID, BaseURL: monitorURL, Source: "k8s-monitor"},
-		ports.CollectionTarget{ClusterID: clusterID, BaseURL: securityURL, Source: "github.com/tantiliumlabs/cloudrunner/services/security-api"},
-	)
-	return targets
+	return []ports.CollectionTarget{{
+		ClusterID: envStr("DEFAULT_CLUSTER_ID", "default"),
+		BaseURL:   envStr("K8S_MONITOR_BASE_URL", "http://k8s-monitor:8085"),
+		Source:    "k8s-monitor",
+	}}
 }
 
 func envStr(key, fallback string) string {
@@ -266,25 +276,4 @@ func envStr(key, fallback string) string {
 		return v
 	}
 	return fallback
-}
-
-func floatField(m map[string]interface{}, key string) float64 {
-	switch v := m[key].(type) {
-	case float64:
-		return v
-	case string:
-		f, _ := strconv.ParseFloat(v, 64)
-		return f
-	}
-	return 0
-}
-
-func intField(m map[string]interface{}, key string) int {
-	switch v := m[key].(type) {
-	case float64:
-		return int(v)
-	case int:
-		return v
-	}
-	return 0
 }

@@ -28,7 +28,7 @@ var protectedNamespaces = map[string]bool{
 }
 
 // DeploymentRestartHandler serves POST /internal/v1/deployments/restart
-// (InternalAPIKey) for agent-runtime's rollback_deployment tool: a rollout
+// (InternalAPIKey) for agent-runtime's restart_deployment tool: a rollout
 // restart of one Deployment on the host cluster. With dry_run it changes
 // nothing and says what the restart would do, which agent-runtime shows to
 // the person approving it. It replaces action-agent-srv's

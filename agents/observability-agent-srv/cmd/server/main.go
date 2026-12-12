@@ -71,11 +71,8 @@ func main() {
 	}
 
 	discovery := tenants.New(
-		strings.TrimSpace(os.Getenv("AUTH_SERVICE_BASE_URL")),
 		strings.TrimSpace(os.Getenv("KUBEOPERA_API_BASE_URL")),
-		strings.TrimSpace(os.Getenv("AUTH_SERVICE_LOGIN")),
-		strings.TrimSpace(os.Getenv("AUTH_SERVICE_PASSWORD")),
-		strings.TrimSpace(os.Getenv("AUTH_APP_ID")),
+		strings.TrimSpace(os.Getenv("KUBEOPERA_INTERNAL_API_KEY")),
 	)
 	if !discovery.Configured() {
 		slog.Warn("tenant discovery not configured, only the host cluster will be collected")
@@ -87,9 +84,8 @@ func main() {
 	interval := envDuration("COLLECTION_INTERVAL", 30*time.Second)
 	go collectionLoop(ctx, svc, interval)
 
-	// Refresh the tenant target list on its own, slower cadence -- CloudSpace/
-	// vCluster membership changes far less often than telemetry, and each
-	// refresh costs a real login + N HTTP calls to auth-service/kubeopera-api.
+	// Refresh the tenant target list on its own, slower cadence: vClusters
+	// come and go far less often than telemetry.
 	targetRefreshInterval := envDuration("TARGET_REFRESH_INTERVAL", 5*time.Minute)
 	go targetRefreshLoop(ctx, svc, targetRefreshInterval)
 

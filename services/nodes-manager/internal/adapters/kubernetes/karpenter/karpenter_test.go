@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -239,4 +240,42 @@ func jsonRoundTrip(t *testing.T, obj *unstructured.Unstructured) *unstructured.U
 		t.Fatal(err)
 	}
 	return out
+}
+
+// EKS Auto Mode is Karpenter run by AWS: its NodeClass lives in
+// eks.amazonaws.com next to kinds that aren't NodeClasses.
+func TestDiscoversEKSAutoMode(t *testing.T) {
+	c := fakeClient(t, false)
+	c.disc.(*fakediscovery.FakeDiscovery).Resources = []*metav1.APIResourceList{
+		{GroupVersion: "karpenter.sh/v1", APIResources: []metav1.APIResource{{Name: "nodepools", Kind: "NodePool"}}},
+		{GroupVersion: "eks.amazonaws.com/v1", APIResources: []metav1.APIResource{
+			{Name: "nodeclasses", Kind: "NodeClass"}, {Name: "ingressclassparams", Kind: "IngressClassParams"},
+		}},
+	}
+	st := c.Status(context.Background(), true)
+	if !st.Installed || st.Provider != "aws" || len(st.NodeClassKinds) != 1 || st.NodeClassKinds[0].Group != "eks.amazonaws.com" {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+func TestBootSeconds(t *testing.T) {
+	obj := claim("a", "general", true)
+	obj.SetCreationTimestamp(metav1.NewTime(mustTime(t, "2026-12-11T10:00:00Z")))
+	conds := []interface{}{map[string]interface{}{"type": "Initialized", "status": "True", "lastTransitionTime": "2026-12-11T10:01:30Z"}}
+	_ = unstructured.SetNestedSlice(obj.Object, conds, "status", "conditions")
+	if got := toNodeClaim(obj).BootSeconds; got != 90 {
+		t.Errorf("boot = %v, want 90", got)
+	}
+	if got := toNodeClaim(claim("b", "general", false)).BootSeconds; got != 0 {
+		t.Errorf("a node still booting has no boot time, got %v", got)
+	}
+}
+
+func mustTime(t *testing.T, s string) time.Time {
+	t.Helper()
+	v, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }

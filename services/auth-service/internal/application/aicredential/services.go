@@ -29,7 +29,7 @@ func NewService(repo ports.AICredentialRepository, crypto ports.CryptoService) *
 }
 
 // ResolveResult is what a caller (app-advisor-srv, agent-runtime,
-// recommendation-agent-srv, kubeopera-ai, the frontend AI chat route)
+// kubeopera-ai, the frontend AI chat route)
 // actually needs to make one AI call: either a real APIKey plus which
 // scope it came from (Source, used to decide whether to report usage
 // back via RecordUsage), or a reason no call can be made.

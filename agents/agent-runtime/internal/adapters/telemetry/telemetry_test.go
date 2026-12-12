@@ -42,7 +42,7 @@ func TestGenAISpans(t *testing.T) {
 	health := llm.NewRawTool("get_cluster_health", "health", llm.EmptySchema, func(context.Context, json.RawMessage) (string, error) { return "ok", nil })
 	traced := tracedTool{health}
 
-	ctx, span := StartAgent(context.Background(), AgentSpan{Agent: "sre_orchestrator", RunID: "run-1", Tenant: "t1", Trigger: "auto", Attempt: 2})
+	ctx, span := StartAgent(context.Background(), AgentSpan{Agent: "sre-orchestrator", RunID: "run-1", Tenant: "t1", Trigger: "auto", Attempt: 2})
 	res, err := llm.RunLoop(ctx, router, llm.Request{Tier: llm.TierStandard, MaxTokens: 1000, Messages: []llm.Message{llm.UserText("check")}}, []llm.Tool{traced}, llm.LoopConfig{}, nil)
 	EndAgent(span, res, err)
 	if err != nil {
@@ -53,7 +53,7 @@ func TestGenAISpans(t *testing.T) {
 	for _, s := range rec.Ended() {
 		byName[s.Name()] = append(byName[s.Name()], s)
 	}
-	agent := byName["invoke_agent sre_orchestrator"]
+	agent := byName["invoke_agent sre-orchestrator"]
 	if len(agent) != 1 {
 		t.Fatalf("spans: %v", byName)
 	}

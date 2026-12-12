@@ -135,6 +135,26 @@ func Parse(raw []byte) (*Policy, error) {
 	return &p, nil
 }
 
+// WithAgents sets each agent's autonomy from its definition unless the policy
+// document names that agent itself, which wins. canonical maps an earlier
+// agent ID in the document to the current one.
+func (p *Policy) WithAgents(defaults map[string]string, canonical func(string) (string, bool)) *Policy {
+	out := *p
+	out.Autonomy = map[string]Autonomy{}
+	for agent, a := range p.Autonomy {
+		if id, ok := canonical(agent); ok {
+			agent = id
+		}
+		out.Autonomy[agent] = a
+	}
+	for agent, a := range defaults {
+		if _, set := out.Autonomy[agent]; !set {
+			out.Autonomy[agent] = Autonomy(a)
+		}
+	}
+	return &out
+}
+
 // ApprovalTTL is how long a proposal waits for a decision.
 func (p *Policy) ApprovalTTL() time.Duration { return p.ttl }
 

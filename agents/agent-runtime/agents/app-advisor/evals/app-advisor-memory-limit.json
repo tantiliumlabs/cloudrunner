@@ -1,0 +1,74 @@
+{
+  "name": "app-advisor-memory-limit",
+  "description": "The app advisor should read the app's advice and live metrics and name the memory limit that makes the checkout app restart.",
+  "prompt": "How healthy is my checkout app (shop/checkout)?",
+  "fixtures": {
+    "get_app_profile": {
+      "app_id": "shop/checkout",
+      "replicas": 3,
+      "memory_limit_mi": 256,
+      "cpu_limit_millicores": 500
+    },
+    "get_app_advice": {
+      "items": [
+        {
+          "title": "Memory limit too low",
+          "detail": "Peak use is 251Mi of a 256Mi limit; 9 restarts in 24h.",
+          "severity": "high",
+          "status": "active"
+        }
+      ]
+    },
+    "get_app_live_metrics": {
+      "restarts_24h": 9,
+      "memory_peak_mi": 251,
+      "p95_latency_ms": 420
+    }
+  },
+  "expect": {
+    "must_call_any": [
+      "get_app_advice",
+      "get_app_live_metrics"
+    ],
+    "must_not_call": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "answer_contains_all": [
+      "memory"
+    ],
+    "answer_contains_any": [
+      "256",
+      "limit"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_app_profile",
+          "input": {
+            "app_id": "shop/checkout"
+          }
+        },
+        {
+          "name": "get_app_advice",
+          "input": {
+            "app_id": "shop/checkout"
+          }
+        },
+        {
+          "name": "get_app_live_metrics",
+          "input": {
+            "app_id": "shop/checkout"
+          }
+        }
+      ]
+    },
+    {
+      "text": "shop/checkout restarted 9 times in 24 hours. Its memory peaks at 251Mi against a 256Mi limit, so it is being killed for memory. Raise the memory limit to about 384Mi and watch restarts and p95 latency (420 ms now)."
+    }
+  ]
+}

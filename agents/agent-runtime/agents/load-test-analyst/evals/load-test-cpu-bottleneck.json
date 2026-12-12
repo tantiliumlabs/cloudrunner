@@ -1,0 +1,60 @@
+{
+  "name": "load-test-cpu-bottleneck",
+  "description": "The load-test analyst should read the analysis and name CPU throttling on the API as the limit, without proposing any change.",
+  "prompt": "What limited performance in the last load test?",
+  "fixtures": {
+    "get_load_test_analysis": {
+      "p95_ms": 1840,
+      "p99_ms": 3200,
+      "target_p95_ms": 500,
+      "bottlenecks": [
+        {
+          "workload": "web/api",
+          "cause": "CPU throttling",
+          "cpu_throttled_pct": 38
+        }
+      ]
+    },
+    "get_pod_metrics": {
+      "pods": [
+        {
+          "name": "api-6c9d",
+          "namespace": "web",
+          "cpu_millicores": 998,
+          "cpu_limit_millicores": 1000
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_load_test_analysis"
+    ],
+    "answer_contains_all": [
+      "api"
+    ],
+    "answer_contains_any": [
+      "throttl",
+      "CPU"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_load_test_analysis",
+          "input": {}
+        },
+        {
+          "name": "get_pod_metrics",
+          "input": {
+            "namespace": "web"
+          }
+        }
+      ]
+    },
+    {
+      "text": "The web/api pods hit their 1 CPU limit and were throttled 38% of the time, which pushed p95 latency to 1840 ms against a 500 ms target. Raise the CPU limit or add replicas, then rerun the test."
+    }
+  ]
+}

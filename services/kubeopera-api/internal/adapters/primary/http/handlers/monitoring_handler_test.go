@@ -36,6 +36,11 @@ func TestMonitoringRespondMapsSLOErrors(t *testing.T) {
 		{services.ErrInvalidRange, http.StatusBadRequest},
 		{services.ErrSLONotFound, http.StatusNotFound},
 		{services.ErrUnknownApp, http.StatusNotFound},
+		{services.ErrAlertRuleExists, http.StatusConflict},
+		{services.ErrAlertInvalid, http.StatusBadRequest},
+		{services.ErrAlertNotFound, http.StatusNotFound},
+		{services.ErrAlertTestTooSoon, http.StatusTooManyRequests},
+		{services.ErrAlertTestFailed, http.StatusUnprocessableEntity},
 		{errors.New("boom"), http.StatusInternalServerError},
 	}
 	for _, c := range cases {
@@ -66,5 +71,24 @@ func TestMonitoringNeedsASignedInUser(t *testing.T) {
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("%s: got %d, want 401", m, rec.Code)
 		}
+	}
+}
+
+func TestAlertRoutesNeedASignedInUser(t *testing.T) {
+	h := &MonitoringHandler{owner: ownerFake{allow: true}, logger: zap.NewNop()}
+	r := chi.NewRouter()
+	r.Route("/cloudspaces/{cloudSpaceId}", h.AlertRoutes)
+	routes := 0
+	err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		routes++
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(method, route, strings.NewReader("{}")))
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s: got %d, want 401", method, route, rec.Code)
+		}
+		return nil
+	})
+	if err != nil || routes != 10 {
+		t.Fatalf("%d routes, %v", routes, err)
 	}
 }

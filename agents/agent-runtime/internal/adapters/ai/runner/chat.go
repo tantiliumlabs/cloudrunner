@@ -71,10 +71,11 @@ func validateChat(msgs []ChatMessage) ([]llm.Message, error) {
 // chatTools is the catalogue a chat caller may use. Chat never gets write
 // tools, and a customer gets only the app tools.
 func (r *StreamingRunner) chatTools(caller ChatCaller) []llm.Tool {
+	cfg := agents.Chat()
 	if caller.Customer {
-		return filterTools(withoutWriteTools(r.allTools), agents.CustomerChatTools)
+		return filterTools(withoutWriteTools(r.allTools), cfg.TenantTools)
 	}
-	return withoutWriteTools(r.allTools)
+	return filterTools(withoutWriteTools(r.allTools), cfg.Tools, cfg.MCPServers...)
 }
 
 // chatTool reports tool use to the client around each call.
@@ -99,16 +100,17 @@ func (r *StreamingRunner) Chat(ctx context.Context, caller ChatCaller, history [
 	if err != nil {
 		return 0, err
 	}
-	ctx = usage.With(ctx, usage.Attribution{Kind: domain.UsageChat, TenantID: caller.TenantID, AgentType: "chat"})
-	ctx, span := telemetry.StartAgent(ctx, telemetry.AgentSpan{Agent: "chat", Tenant: caller.TenantID})
+	cfg := agents.Chat()
+	ctx = usage.With(ctx, usage.Attribution{Kind: domain.UsageChat, TenantID: caller.TenantID, AgentType: cfg.ID})
+	ctx, span := telemetry.StartAgent(ctx, telemetry.AgentSpan{Agent: cfg.ID, AgentVersion: cfg.Version, Tenant: caller.TenantID})
 	var res *llm.LoopResult
 	defer func() { telemetry.EndAgent(span, res, err) }()
-	system := agents.ChatSystemPrompt + "\n\nToday's date: " + time.Now().UTC().Format("2006-01-02")
+	system := cfg.SystemPrompt + "\n\nToday's date: " + time.Now().UTC().Format("2006-01-02")
 	if caller.Customer {
 		system += agents.CustomerChatContext(caller.TenantID)
 	}
 	req := llm.Request{
-		Tier:      agents.ChatTier,
+		Tier:      cfg.Tier,
 		System:    system,
 		Messages:  msgs,
 		MaxTokens: chatMaxOutputTokens,
@@ -126,7 +128,7 @@ func (r *StreamingRunner) Chat(ctx context.Context, caller ChatCaller, history [
 	}
 	ctx = tools.WithCallerAuth(ctx, caller.Authorization)
 
-	res, err = llm.RunLoop(ctx, r.gateway, req, wrapped, llm.LoopConfig{MaxIterations: agents.ChatMaxIterations}, func(e llm.Event) {
+	res, err = llm.RunLoop(ctx, r.gateway, req, wrapped, llm.LoopConfig{MaxIterations: cfg.MaxIterations}, func(e llm.Event) {
 		if e.Kind == llm.EventText {
 			emit(ChatEvent{Type: "text", Text: e.Text})
 		}

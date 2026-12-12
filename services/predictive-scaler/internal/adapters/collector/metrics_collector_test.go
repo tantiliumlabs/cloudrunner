@@ -25,7 +25,7 @@ const promResponse = `{
   "status": "success",
   "data": {
     "result": [
-      {"metric": {"namespace": "kubeopera-core", "workload": "github.com/tantiliumlabs/cloudrunner/agents/action-agent-srv"}, "value": [1700000000, "42.5"]},
+      {"metric": {"namespace": "kubeopera-core", "workload": "action-agent-srv"}, "value": [1700000000, "42.5"]},
       {"metric": {"namespace": "kubeopera-core", "workload": "predictive-scaler"}, "value": [1700000000, "10"]}
     ]
   }

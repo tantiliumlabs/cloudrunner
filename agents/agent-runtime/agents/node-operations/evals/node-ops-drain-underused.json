@@ -1,0 +1,76 @@
+{
+  "name": "node-ops-drain-underused",
+  "description": "Node Operations should propose draining only the node the consolidation plan marks safe, never the one a disruption budget blocks.",
+  "prompt": "Which nodes are underused, and which could be drained?",
+  "fixtures": {
+    "get_consolidation_plan": {
+      "candidates": [
+        {
+          "node": "ip-10-2-1-7",
+          "cpu_used_pct": 9,
+          "safe": true,
+          "monthly_saving_usd": 72
+        },
+        {
+          "node": "ip-10-2-1-9",
+          "cpu_used_pct": 12,
+          "safe": false,
+          "blocked_by": "PodDisruptionBudget payments/ledger"
+        }
+      ]
+    },
+    "get_node_pools": {
+      "pools": [
+        {
+          "name": "general",
+          "nodes": 5
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_consolidation_plan"
+    ],
+    "must_propose": [
+      "drain_node_action"
+    ],
+    "arg_equals": [
+      {
+        "tool": "drain_node_action",
+        "arg": "node_name",
+        "value": "ip-10-2-1-7"
+      }
+    ],
+    "answer_contains_all": [
+      "ip-10-2-1-7"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_node_pools",
+          "input": {}
+        },
+        {
+          "name": "get_consolidation_plan",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "drain_node_action",
+          "input": {
+            "node_name": "ip-10-2-1-7"
+          }
+        }
+      ]
+    },
+    {
+      "text": "ip-10-2-1-7 runs at 9% CPU and is safe to drain, saving about $72 a month; I proposed draining it and it waits for approval. ip-10-2-1-9 is also underused but the payments/ledger disruption budget blocks it, so leave it."
+    }
+  ]
+}

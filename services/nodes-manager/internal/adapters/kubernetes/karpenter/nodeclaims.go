@@ -100,6 +100,7 @@ func toNodeClaim(obj *unstructured.Unstructured) entity.NodeClaim {
 	cl.ProviderID, _, _ = unstructured.NestedString(obj.Object, "status", "providerID")
 	cl.Capacity = stringMap(nested(obj.Object, "status", "capacity"))
 	cl.Conditions = conditions(obj)
+	cl.BootSeconds = bootSeconds(obj)
 	for _, c := range cl.Conditions {
 		if c.Status == "True" && !lifecycleConditions[c.Type] {
 			cl.Disrupting = append(cl.Disrupting, c.Type)
@@ -119,4 +120,23 @@ func toNodeClaim(obj *unstructured.Unstructured) entity.NodeClaim {
 		cl.Phase = "Launching"
 	}
 	return cl
+}
+
+// bootSeconds is the time from the NodeClaim's creation to its Initialized
+// condition turning True. Unlike Ready, Initialized doesn't go back.
+func bootSeconds(obj *unstructured.Unstructured) float64 {
+	raw, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	for _, item := range raw {
+		m, ok := item.(map[string]interface{})
+		if !ok || str(m["type"]) != "Initialized" || str(m["status"]) != "True" {
+			continue
+		}
+		created := obj.GetCreationTimestamp().Time
+		at, err := time.Parse(time.RFC3339, str(m["lastTransitionTime"]))
+		if err != nil || created.IsZero() {
+			return 0
+		}
+		return max(0, at.Sub(created).Seconds())
+	}
+	return 0
 }
