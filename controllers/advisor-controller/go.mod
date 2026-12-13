@@ -3,9 +3,9 @@ module github.com/tantiliumlabs/cloudrunner/controllers/advisor-controller
 go 1.26.0
 
 require (
-	k8s.io/api v0.37.3
-	k8s.io/apimachinery v0.37.3
-	k8s.io/client-go v0.37.3
+	k8s.io/api v0.37.4
+	k8s.io/apimachinery v0.37.4
+	k8s.io/client-go v0.37.4
 	sigs.k8s.io/controller-runtime v0.25.3
 )
 
