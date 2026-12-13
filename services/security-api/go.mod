@@ -18,9 +18,9 @@ require (
 	github.com/uptrace/bun/driver/pgdriver v1.2.18
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
-	k8s.io/api v0.37.3
-	k8s.io/apimachinery v0.37.3
-	k8s.io/client-go v0.37.3
+	k8s.io/api v0.37.4
+	k8s.io/apimachinery v0.37.4
+	k8s.io/client-go v0.37.4
 )
 
 replace github.com/wk8/go-ordered-map/v2 => github.com/wk8/go-ordered-map/v2 v2.1.8
