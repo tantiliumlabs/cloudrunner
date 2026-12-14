@@ -1,0 +1,173 @@
+# Internal pipelines for CloudRunner, run by the platform's own build-service
+# (Argo) and shown in Symphony's Platform CI/CD. Generated from
+# .github/images.json: one pipeline per image.
+#
+# Each pipeline: a push to main touching `paths` runs test -> Kaniko build ->
+# Trivy scan -> push. Pull requests from this repository's branches run the
+# same checks and report the commit status kubeopera/<name>; pull requests
+# from forks are never built internally.
+#
+# Nothing is deployed from here: the platform runs the images built from the
+# private monorepo. Images go to ghcr.io/tantiliumlabs/cloudrunner-ci/<name>
+# (amd64, unsigned, internal); public multi-arch, signed releases stay with
+# the Images and Release workflows.
+version: 1
+defaults:
+  branch: main
+  test:
+    image: golang:1.26-alpine
+    command: CGO_ENABLED=0 go test ./...
+  scan:
+    severity: CRITICAL
+    ignore_unfixed: true
+
+pipelines:
+  - name: cloudrunner-advisor-controller
+    paths: [controllers/advisor-controller/**, pkg/**, go.work, go.work.sum]
+    context: controllers/advisor-controller
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/advisor-controller
+
+  - name: cloudrunner-app-controller
+    paths: [controllers/app-controller/**, services/app-service/**, pkg/**, go.work, go.work.sum]
+    # Built from the repository root: its Dockerfile copies sibling modules.
+    dockerfile: controllers/app-controller/Dockerfile
+    test: {image: golang:1.26-alpine, command: cd controllers/app-controller && CGO_ENABLED=0 go test ./...}
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/app-controller
+
+  - name: cloudrunner-host-cluster-controller
+    paths: [controllers/host-cluster-controller/**, tools/eks-token-helper/**, pkg/**, go.work, go.work.sum]
+    # Built from the repository root: its Dockerfile copies sibling modules.
+    dockerfile: controllers/host-cluster-controller/Dockerfile
+    test: {image: golang:1.26-alpine, command: cd controllers/host-cluster-controller && CGO_ENABLED=0 go test ./...}
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/host-cluster-controller
+
+  - name: cloudrunner-tenant-controller
+    paths: [controllers/tenant-controller/**, pkg/**, go.work, go.work.sum]
+    context: controllers/tenant-controller
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/tenant-controller
+
+  - name: cloudrunner-agent-runtime
+    paths: [agents/agent-runtime/**, pkg/**, go.work, go.work.sum]
+    context: agents/agent-runtime
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/agent-runtime
+
+  - name: cloudrunner-app-advisor-srv
+    paths: [agents/app-advisor-srv/**, pkg/**, go.work, go.work.sum]
+    context: agents/app-advisor-srv
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/app-advisor-srv
+
+  - name: cloudrunner-kubeopera-ai
+    paths: [agents/kubeopera-ai/**, pkg/**, go.work, go.work.sum]
+    context: agents/kubeopera-ai
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/kubeopera-ai
+
+  - name: cloudrunner-observability-agent-srv
+    paths: [agents/observability-agent-srv/**, pkg/**, go.work, go.work.sum]
+    context: agents/observability-agent-srv
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/observability-agent-srv
+
+  - name: cloudrunner-anomaly-detector
+    paths: [services/anomaly-detector/**, pkg/**, go.work, go.work.sum]
+    context: services/anomaly-detector
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/anomaly-detector
+
+  - name: cloudrunner-apm-gateway
+    paths: [services/apm-gateway/**, pkg/**, go.work, go.work.sum]
+    context: services/apm-gateway
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/apm-gateway
+
+  - name: cloudrunner-app-service
+    paths: [services/app-service/**, pkg/**, go.work, go.work.sum]
+    context: services/app-service
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/app-service
+
+  - name: cloudrunner-auth-service
+    paths: [services/auth-service/**, pkg/**, go.work, go.work.sum]
+    context: services/auth-service
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/auth-service
+
+  - name: cloudrunner-build-service
+    paths: [services/build-service/**, pkg/**, go.work, go.work.sum]
+    context: services/build-service
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/build-service
+
+  - name: cloudrunner-cache-service
+    paths: [services/cache-service/**, pkg/**, go.work, go.work.sum]
+    context: services/cache-service
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/cache-service
+
+  - name: cloudrunner-cicd-gateway
+    paths: [services/cicd-gateway/**, pkg/**, go.work, go.work.sum]
+    context: services/cicd-gateway
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/cicd-gateway
+
+  - name: cloudrunner-cluster-provisioner
+    paths: [services/cluster-provisioner/**, pkg/**, go.work, go.work.sum]
+    context: services/cluster-provisioner
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/cluster-provisioner
+
+  - name: cloudrunner-incident-manager
+    paths: [services/incident-manager/**, pkg/**, go.work, go.work.sum]
+    context: services/incident-manager
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/incident-manager
+
+  - name: cloudrunner-kubeopera-api
+    paths: [services/kubeopera-api/**, pkg/**, go.work, go.work.sum]
+    context: services/kubeopera-api
+    dockerfile: docker/Dockerfile
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/kubeopera-api
+
+  - name: cloudrunner-log-gateway
+    paths: [services/log-gateway/**, pkg/**, go.work, go.work.sum]
+    context: services/log-gateway
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/log-gateway
+
+  - name: cloudrunner-nodes-manager
+    paths: [services/nodes-manager/**, pkg/**, go.work, go.work.sum]
+    context: services/nodes-manager
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/nodes-manager
+
+  - name: cloudrunner-predictive-scaler
+    paths: [services/predictive-scaler/**, pkg/**, go.work, go.work.sum]
+    context: services/predictive-scaler
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/predictive-scaler
+
+  - name: cloudrunner-rca-engine
+    paths: [services/rca-engine/**, pkg/**, go.work, go.work.sum]
+    context: services/rca-engine
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/rca-engine
+
+  - name: cloudrunner-security-api
+    paths: [services/security-api/**, pkg/**, go.work, go.work.sum]
+    context: services/security-api
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/security-api
+
+  - name: cloudrunner-security-collector
+    paths: [services/security-collector/**, pkg/**, go.work, go.work.sum]
+    context: services/security-collector
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/security-collector
+
+  - name: cloudrunner-security-cron
+    paths: [services/security-cron/**, pkg/**, go.work, go.work.sum]
+    context: services/security-cron
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/security-cron
+
+  - name: cloudrunner-slo-manager
+    paths: [services/slo-manager/**, pkg/**, go.work, go.work.sum]
+    context: services/slo-manager
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/slo-manager
+
+  - name: cloudrunner-terraform-runner
+    paths: [services/terraform-runner/**, pkg/**, go.work, go.work.sum]
+    context: services/terraform-runner
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/terraform-runner
+
+  - name: cloudrunner-tracing-gateway
+    paths: [services/tracing-gateway/**, pkg/**, go.work, go.work.sum]
+    context: services/tracing-gateway
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/tracing-gateway
+
+  - name: cloudrunner-workflow-manager
+    paths: [services/workflow-manager/**, pkg/**, go.work, go.work.sum]
+    context: services/workflow-manager
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/workflow-manager
