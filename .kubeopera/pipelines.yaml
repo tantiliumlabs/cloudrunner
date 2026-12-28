@@ -1,7 +1,6 @@
 # Internal pipelines for CloudRunner, run by the platform's own build-service
-# (Argo) and shown in Symphony's Platform CI/CD. One pipeline checks the
-# repository as a whole; the rest, generated from .github/images.json, are one
-# per image.
+# (Argo). One pipeline checks the repository as a whole; the rest, generated from
+# .github/images.json, are one per image.
 #
 # Each pipeline: a push to main touching `paths` runs test and lint -> Kaniko
 # build -> Trivy scan -> push. Pull requests from this repository's branches run the
