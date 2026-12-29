@@ -1,11 +1,13 @@
 # Internal pipelines for CloudRunner, run by the platform's own build-service
-# (Argo) and shown in Symphony's Platform CI/CD. Generated from
-# .github/images.json: one pipeline per image.
+# (Argo). One pipeline checks the repository as a whole; the rest, generated from
+# .github/images.json, are one per image.
 #
-# Each pipeline: a push to main touching `paths` runs test -> Kaniko build ->
-# Trivy scan -> push. Pull requests from this repository's branches run the
+# Each pipeline: a push to main touching `paths` runs test and lint -> Kaniko
+# build -> Trivy scan -> push. Pull requests from this repository's branches run the
 # same checks and report the commit status kubeopera/<name>; pull requests
-# from forks are never built internally.
+# from forks are never built internally. kubeopera/ci sums up every pipeline of
+# a commit, and cloudrunner-hygiene runs for every change, so that status is
+# always reported.
 #
 # Nothing is deployed from here: the platform runs the images built from the
 # private monorepo. Images go to ghcr.io/tantiliumlabs/cloudrunner-ci/<name>
@@ -16,12 +18,20 @@ defaults:
   branch: main
   test:
     image: golang:1.26-alpine
-    command: CGO_ENABLED=0 go test ./...
+    command: CGO_ENABLED=0 go test ./... && sh ../../hack/ci/lint.sh
   scan:
     severity: CRITICAL
     ignore_unfixed: true
 
 pipelines:
+  # Sign-off, secrets, committed binaries, shared package copies, licences, and
+  # the modules that have no image.
+  # No paths: it runs for every change, documentation included.
+  - name: cloudrunner-hygiene
+    dockerfile: hack/ci/Dockerfile
+    test: {image: golang:1.26, command: hack/ci/platform-checks.sh}
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/hygiene
+
   - name: cloudrunner-advisor-controller
     paths: [controllers/advisor-controller/**, pkg/**, go.work, go.work.sum]
     context: controllers/advisor-controller
@@ -31,14 +41,14 @@ pipelines:
     paths: [controllers/app-controller/**, services/app-service/**, pkg/**, go.work, go.work.sum]
     # Built from the repository root: its Dockerfile copies sibling modules.
     dockerfile: controllers/app-controller/Dockerfile
-    test: {image: golang:1.26-alpine, command: cd controllers/app-controller && CGO_ENABLED=0 go test ./...}
+    test: {image: golang:1.26-alpine, command: cd controllers/app-controller && CGO_ENABLED=0 go test ./... && sh ../../hack/ci/lint.sh}
     image: ghcr.io/tantiliumlabs/cloudrunner-ci/app-controller
 
   - name: cloudrunner-host-cluster-controller
     paths: [controllers/host-cluster-controller/**, tools/eks-token-helper/**, pkg/**, go.work, go.work.sum]
     # Built from the repository root: its Dockerfile copies sibling modules.
     dockerfile: controllers/host-cluster-controller/Dockerfile
-    test: {image: golang:1.26-alpine, command: cd controllers/host-cluster-controller && CGO_ENABLED=0 go test ./...}
+    test: {image: golang:1.26-alpine, command: cd controllers/host-cluster-controller && CGO_ENABLED=0 go test ./... && sh ../../hack/ci/lint.sh}
     image: ghcr.io/tantiliumlabs/cloudrunner-ci/host-cluster-controller
 
   - name: cloudrunner-tenant-controller
