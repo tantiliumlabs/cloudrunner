@@ -87,6 +87,9 @@ authService:
   jwtSigningAlg: EdDSA
   # Hosts the OAuth redirect may return to (comma-separated).
   oauthRedirectAllowedHosts: localhost,127.0.0.1
+  # Set SMTP_HOST, SMTP_FROM and, if needed, SMTP_PORT, SMTP_USERNAME and
+  # SMTP_PASSWORD here. Without them nobody can verify an email address or
+  # reset a password.
   extraEnv: []
   resources:
     requests: {cpu: 10m, memory: 32Mi}

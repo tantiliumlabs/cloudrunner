@@ -29,9 +29,11 @@ import (
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/adapters/http/handlers"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/adapters/http/middleware"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/adapters/jwt"
+	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/adapters/notification"
 	oauthAdapter "github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/adapters/oauth"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/adapters/otp"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/adapters/postgres"
+	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/adapters/smtpmail"
 	aicredentialapp "github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/application/aicredential"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/application/apikey"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/application/auth"
@@ -218,7 +220,7 @@ func main() {
 		repos.App,
 		repos.CloudSpace,
 		repos.Tenant,
-	)
+	).WithMailer(setupMailer(logger), logger)
 	apiKeyService := apikey.NewService(repos.APIKey, cryptoService)
 
 	// Initialize HTTP handlers
@@ -455,4 +457,21 @@ func getEnv(key, defaultValue string) string {
 		return value
 	}
 	return defaultValue
+}
+
+// setupMailer sends one-time codes over SMTP. Without SMTP settings it returns
+// nil: no code can reach anyone, and none is ever put in a response instead.
+func setupMailer(logger *zap.Logger) ports.Mailer {
+	cfg := smtpmail.Config{
+		Host:     getEnv("SMTP_HOST", ""),
+		Port:     getEnv("SMTP_PORT", "587"),
+		Username: getEnv("SMTP_USERNAME", ""),
+		Password: getEnv("SMTP_PASSWORD", ""),
+		From:     getEnv("SMTP_FROM", ""),
+	}
+	if !cfg.Enabled() {
+		logger.Warn("SMTP_HOST or SMTP_FROM is not set: email verification and password reset can't be completed")
+		return nil
+	}
+	return notification.NewCodes(smtpmail.New(cfg))
 }

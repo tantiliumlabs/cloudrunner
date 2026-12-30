@@ -112,9 +112,11 @@ sync_package "pkg/entitlements/client_test.go" \
 # pkg/smtpmail: SMTP email sender, the default when no notification service
 # (XENIA_BASE_URL) is configured.
 sync_package "pkg/smtpmail/sender.go" \
+  "services/auth-service/internal/adapters/smtpmail/sender.go" \
   "services/kubeopera-api/internal/adapters/secondary/smtpmail/sender.go" \
   "services/slo-manager/internal/adapters/smtpmail/sender.go"
 sync_package "pkg/smtpmail/sender_test.go" \
+  "services/auth-service/internal/adapters/smtpmail/sender_test.go" \
   "services/kubeopera-api/internal/adapters/secondary/smtpmail/sender_test.go" \
   "services/slo-manager/internal/adapters/smtpmail/sender_test.go"
 

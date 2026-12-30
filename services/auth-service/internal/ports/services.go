@@ -120,3 +120,11 @@ type CacheService interface {
 	// increment. Used for rate limiting.
 	IncrementWithExpiry(ctx context.Context, key string, ttl int) (int64, error)
 }
+
+// Mailer emails one-time codes to the person who owns the address. Codes go
+// only by email: an API response that carried one would let anyone who knows
+// an address verify it or reset its password.
+type Mailer interface {
+	SendVerificationCode(ctx context.Context, to, firstName, lastName, code string) error
+	SendPasswordResetCode(ctx context.Context, to, code string) error
+}

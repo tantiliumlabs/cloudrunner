@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -65,26 +66,18 @@ func (authHandler *AuthHandler) Register(response http.ResponseWriter, request *
 		return
 	}
 
-	code, err := authHandler.authService.SendVerificationEmail(request.Context(), userUUID)
-
-	if err != nil {
-		// User created but email failed - return partial success with warning message
+	// The code goes only to the new address, never into this response.
+	if err := authHandler.authService.SendVerificationEmail(request.Context(), userUUID); err != nil {
 		respondJSON(response, http.StatusCreated, SuccessResponse{
-			Data:    user,
+			Data:    map[string]interface{}{"user": user, "email_sent": false},
 			Message: "user registered successfully but failed to send verification email. Please request a new code.",
 		})
 		return
 	}
 
-	// Include the verification code in the response for the frontend to send via notification service
-	responseData := map[string]interface{}{
-		"user": user,
-		"code": code,
-	}
-
 	respondJSON(response, http.StatusCreated, SuccessResponse{
-		Data:    responseData,
-		Message: "user registered successfully",
+		Data:    map[string]interface{}{"user": user, "email_sent": true},
+		Message: "user registered successfully; a verification code was emailed",
 	})
 }
 
@@ -335,17 +328,20 @@ func (handler *AuthHandler) SendVerificationEmail(httpResponseWriter http.Respon
 		return
 	}
 
-	code, err := handler.authService.SendVerificationEmail(httpRequest.Context(), uid)
-	if err != nil {
-		respondError(httpResponseWriter, http.StatusBadRequest, err.Error())
+	if err := handler.authService.SendVerificationEmail(httpRequest.Context(), uid); err != nil {
+		switch {
+		case errors.Is(err, auth.ErrTooManyAttempts):
+			respondError(httpResponseWriter, http.StatusTooManyRequests, err.Error())
+		case errors.Is(err, auth.ErrEmailNotSent):
+			respondError(httpResponseWriter, http.StatusServiceUnavailable, err.Error())
+		default:
+			respondError(httpResponseWriter, http.StatusBadRequest, err.Error())
+		}
 		return
 	}
 
 	respondJSON(httpResponseWriter, http.StatusOK, SuccessResponse{
-		Data: map[string]string{
-			"code":    code,
-			"user_id": req.UserID,
-		},
+		Data:    map[string]string{"user_id": req.UserID},
 		Message: "verification email sent successfully",
 	})
 }
@@ -377,6 +373,10 @@ func (handler *AuthHandler) VerifyEmail(httpResponseWriter http.ResponseWriter, 
 	}
 
 	if err := handler.authService.VerifyEmail(httpRequest.Context(), uid, req.Code); err != nil {
+		if errors.Is(err, auth.ErrTooManyAttempts) {
+			respondError(httpResponseWriter, http.StatusTooManyRequests, err.Error())
+			return
+		}
 		respondError(httpResponseWriter, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -410,23 +410,20 @@ func (handler *AuthHandler) ForgotPassword(httpResponseWriter http.ResponseWrite
 		return
 	}
 
-	code, err := handler.authService.ForgotPassword(httpRequest.Context(), req.Email)
-	if err != nil {
+	// The code goes only to the address, by email. The answer is the same
+	// whether or not the address has an account.
+	if err := handler.authService.ForgotPassword(httpRequest.Context(), req.Email); err != nil {
+		if errors.Is(err, auth.ErrTooManyAttempts) {
+			respondError(httpResponseWriter, http.StatusTooManyRequests, err.Error())
+			return
+		}
 		respondError(httpResponseWriter, http.StatusInternalServerError, "failed to process password reset request")
 		return
 	}
 
-	// Return success response with code for frontend to send via notification service
-	responseData := map[string]interface{}{
-		"email": req.Email,
-	}
-	if code != "" {
-		responseData["code"] = code
-	}
-
 	respondJSON(httpResponseWriter, http.StatusOK, SuccessResponse{
-		Data:    responseData,
-		Message: "password reset code sent successfully",
+		Data:    map[string]interface{}{"email": req.Email},
+		Message: "if an account exists for this email, a reset code has been sent",
 	})
 }
 
@@ -457,6 +454,10 @@ func (handler *AuthHandler) ResetPassword(httpResponseWriter http.ResponseWriter
 	}
 
 	if err := handler.authService.ResetPassword(httpRequest.Context(), req.Email, req.Code, req.NewPassword); err != nil {
+		if errors.Is(err, auth.ErrTooManyAttempts) {
+			respondError(httpResponseWriter, http.StatusTooManyRequests, err.Error())
+			return
+		}
 		respondError(httpResponseWriter, http.StatusBadRequest, err.Error())
 		return
 	}

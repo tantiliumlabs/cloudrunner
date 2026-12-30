@@ -102,7 +102,16 @@ Every push to `main` also publishes `edge` and commit-SHA tags.
 
 A release published with the default `GITHUB_TOKEN` doesn't start other workflows. The `RELEASE_PLEASE_TOKEN` repository secret must hold a token with `contents` and `pull-requests` write access, such as a GitHub App token, so that the release triggers the image build.
 
-To check a signed image:
+When GitHub Actions isn't available, a maintainer makes the release by hand: the same images, SBOMs, provenance and chart, signed with the project's own key instead. The public half is [`cosign.pub`](cosign.pub). The release notes say when a release is signed this way.
+
+To check an image signed with the project's key (0.1.3), with cosign 3 or later:
+
+```bash
+cosign verify ghcr.io/tantiliumlabs/cloudrunner/kubeopera-api:0.1.3 \
+  --key https://raw.githubusercontent.com/tantiliumlabs/cloudrunner/main/cosign.pub
+```
+
+To check an image signed by GitHub Actions (up to 0.1.1, and any release whose notes don't mention the key):
 
 ```bash
 cosign verify ghcr.io/tantiliumlabs/cloudrunner/kubeopera-api:X.Y.Z \

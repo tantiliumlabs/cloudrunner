@@ -189,6 +189,19 @@ TLS_KEY_FILE=/path/to/key.pem
 ENABLE_MTLS=false
 ```
 
+### Email
+
+Email verification and password reset codes go out over SMTP. They are never part of an API response.
+
+| Variable | Purpose |
+|---|---|
+| `SMTP_HOST` | Mail server. Required, with `SMTP_FROM`. |
+| `SMTP_FROM` | Sender address. |
+| `SMTP_PORT` | Default `587` (STARTTLS when the server offers it). `465` uses TLS from the start. |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | Sign-in, if the server needs it. |
+
+Without `SMTP_HOST` and `SMTP_FROM`, the service starts and logs a warning. Users who register with a password can't verify their address, so they can't sign in, and nobody can reset a password. OAuth sign-in and the first administrator are not affected.
+
 ## Database Migrations
 
 Migrations are located in the `migrations/` directory and numbered sequentially:

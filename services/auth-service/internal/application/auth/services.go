@@ -14,6 +14,7 @@ import (
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/domain/tenant"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/domain/user"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/ports"
+	"go.uber.org/zap"
 )
 
 const (
@@ -26,6 +27,16 @@ const (
 
 	registerRateLimitMax    = 5
 	registerRateLimitWindow = 60 * 60 // seconds
+
+	// codeSendMax is how many verification or reset emails one address may
+	// be sent within codeSendWindow.
+	codeSendMax    = 5
+	codeSendWindow = 60 * 60 // seconds
+	// codeCheckMax is how many codes may be tried for one user within
+	// codeCheckWindow, right or wrong. Codes are 6 digits and live for 10
+	// minutes, so without a cap they can be guessed.
+	codeCheckMax    = 10
+	codeCheckWindow = 15 * 60 // seconds
 )
 
 var (
@@ -56,6 +67,33 @@ type Service struct {
 	appRepo     ports.AppRepository
 	cloudRepo   ports.CloudSpaceRepository
 	tenantRepo  ports.TenantRepository
+	mailer      ports.Mailer
+	logger      *zap.Logger
+}
+
+// ErrEmailNotSent means a code was made but its email could not be sent.
+var ErrEmailNotSent = errors.New("the email could not be sent")
+
+// WithMailer sets how one-time codes are emailed. Without one, no code can
+// reach anyone, so verification and password reset can't be finished.
+func (authService *Service) WithMailer(mailer ports.Mailer, logger *zap.Logger) *Service {
+	authService.mailer = mailer
+	authService.logger = logger
+	return authService
+}
+
+func (authService *Service) log() *zap.Logger {
+	if authService.logger == nil {
+		return zap.NewNop()
+	}
+	return authService.logger
+}
+
+// overLimit counts one more use of key and says whether it went past max.
+// If the cache can't be reached the request is let through, as for login.
+func (authService *Service) overLimit(ctx context.Context, key string, max int64, window int) bool {
+	attempts, err := authService.cacheSvc.IncrementWithExpiry(ctx, cache.RateLimitKey(key), window)
+	return err == nil && attempts > max
 }
 
 func NewService(
@@ -582,27 +620,36 @@ func (authService *Service) DisableMFA(ctx context.Context, userID uuid.UUID, co
 	return authService.userRepo.Update(ctx, userEntity)
 }
 
-// SendVerificationEmail generates an OTP and sends a verification email to the user
-func (authService *Service) SendVerificationEmail(ctx context.Context, userID uuid.UUID) (string, error) {
+// SendVerificationEmail emails a new verification code to an unverified user.
+// The code is never returned: only the owner of the address may see it.
+func (authService *Service) SendVerificationEmail(ctx context.Context, userID uuid.UUID) error {
 	userEntity, err := authService.userRepo.GetByID(ctx, userID)
 	if err != nil {
 		if errors.Is(err, ports.ErrUserNotFound) {
-			return "", err
+			return err
 		}
-		return "", fmt.Errorf("failed to get user: %w", err)
+		return fmt.Errorf("failed to get user: %w", err)
 	}
 
 	if userEntity.IsVerified {
-		return "", errors.New("user already verified")
+		return errors.New("user already verified")
+	}
+	if authService.overLimit(ctx, "verify-send:"+userID.String(), codeSendMax, codeSendWindow) {
+		return ErrTooManyAttempts
 	}
 
-	// Generate email OTP
 	code, err := authService.otpSvc.GenerateEmailOTP(ctx, userID)
 	if err != nil {
-		return "", fmt.Errorf("failed to generate OTP: %w", err)
+		return fmt.Errorf("failed to generate OTP: %w", err)
 	}
-
-	return code, nil
+	if authService.mailer == nil {
+		return ErrEmailNotSent
+	}
+	if err := authService.mailer.SendVerificationCode(ctx, userEntity.Email, userEntity.FirstName, userEntity.LastName, code); err != nil {
+		authService.log().Error("verification email not sent", zap.String("user_id", userID.String()), zap.Error(err))
+		return ErrEmailNotSent
+	}
+	return nil
 }
 
 // VerifyEmail validates the OTP code and marks the user as verified
@@ -617,6 +664,9 @@ func (authService *Service) VerifyEmail(ctx context.Context, userID uuid.UUID, c
 
 	if userEntity.IsVerified {
 		return errors.New("user already verified")
+	}
+	if authService.overLimit(ctx, "code-check:"+userID.String(), codeCheckMax, codeCheckWindow) {
+		return ErrTooManyAttempts
 	}
 
 	// Validate the email OTP
@@ -638,24 +688,36 @@ func (authService *Service) VerifyEmail(ctx context.Context, userID uuid.UUID, c
 	return nil
 }
 
-// ForgotPassword generates a password reset OTP and sends it to the user's email
-func (authService *Service) ForgotPassword(ctx context.Context, email string) (string, error) {
+// ForgotPassword emails a password reset code if the address has an account.
+// It answers the same either way, so it doesn't reveal who has an account, and
+// it never returns the code.
+func (authService *Service) ForgotPassword(ctx context.Context, email string) error {
+	address := strings.ToLower(strings.TrimSpace(email))
+	if authService.overLimit(ctx, "reset-send:"+address, codeSendMax, codeSendWindow) {
+		return ErrTooManyAttempts
+	}
+
 	userEntity, err := authService.userRepo.GetByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, ports.ErrUserNotFound) {
-			// Return success even if user not found (security: don't reveal user existence)
-			return "", nil
+			return nil
 		}
-		return "", fmt.Errorf("failed to get user: %w", err)
+		return fmt.Errorf("failed to get user: %w", err)
 	}
 
-	// Generate password reset OTP
 	code, err := authService.otpSvc.GenerateEmailOTP(ctx, userEntity.ID)
 	if err != nil {
-		return "", fmt.Errorf("failed to generate OTP: %w", err)
+		return fmt.Errorf("failed to generate OTP: %w", err)
 	}
-
-	return code, nil
+	if authService.mailer == nil {
+		authService.log().Error("password reset email not sent: no mailer configured")
+		return nil
+	}
+	if err := authService.mailer.SendPasswordResetCode(ctx, userEntity.Email, code); err != nil {
+		// Logged, not returned: an error here would show the address has an account.
+		authService.log().Error("password reset email not sent", zap.String("user_id", userEntity.ID.String()), zap.Error(err))
+	}
+	return nil
 }
 
 // ResetPassword validates the OTP code and resets the user's password
@@ -666,6 +728,9 @@ func (authService *Service) ResetPassword(ctx context.Context, email, code, newP
 			return ErrInvalidVerification
 		}
 		return fmt.Errorf("failed to get user: %w", err)
+	}
+	if authService.overLimit(ctx, "code-check:"+userEntity.ID.String(), codeCheckMax, codeCheckWindow) {
+		return ErrTooManyAttempts
 	}
 
 	// Validate the password reset OTP
@@ -683,9 +748,17 @@ func (authService *Service) ResetPassword(ctx context.Context, email, code, newP
 		return fmt.Errorf("failed to hash password: %w", err)
 	}
 
+	// The code arrived by email, so the address is proven too.
+	userEntity.IsVerified = true
+
 	// Update user with new password
 	if err := authService.userRepo.Update(ctx, userEntity); err != nil {
 		return fmt.Errorf("failed to update user: %w", err)
+	}
+
+	// Whoever knew the old password is signed out everywhere.
+	if err := authService.sessionRepo.RevokeAllForUser(ctx, userEntity.ID); err != nil {
+		authService.log().Error("sessions not revoked after password reset", zap.String("user_id", userEntity.ID.String()), zap.Error(err))
 	}
 
 	return nil
