@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.1.4](https://github.com/tantiliumlabs/cloudrunner/compare/v0.1.3...v0.1.4) (2026-12-31)
+
+**Security fix for terraform-runner.** The terraform-runner image of 0.1.3 and earlier contains Terraform 1.7.5 and kubectl 1.29.4, which have known critical vulnerabilities: CVE-2024-3817, CVE-2024-24790, CVE-2025-68121, CVE-2026-33186 and CVE-2026-37236. This release has Terraform 1.17.3 and kubectl 1.32.13. Upgrade if you run terraform-runner.
+
+### ⚠ Before you upgrade
+
+* **Run llm-gateway if you use the agents.** agent-runtime, app-advisor-srv, kubeopera-ai, incident-manager and rca-engine no longer call model providers directly. Set `LLM_GATEWAY_URL` on each, mount a service-account token for it (`LLM_GATEWAY_TOKEN_FILE`), and move the provider settings (`ANTHROPIC_*`, `OPENAI_*`, `LLM_LOCAL_*`, `LLM_TIER_*`) to llm-gateway.
+* **Set `PLATFORM_GITOPS_REPOSITORY` for cicd-gateway** if you use its platform pipelines. It no longer has a default.
+* **Several services have new database migrations.**
+* The images are signed with the key in `cosign.pub`, as in 0.1.3. See Releases in CONTRIBUTING.md for how to check them.
+
+The Helm chart doesn't deploy the agents or the three new services yet.
+
+### Features
+
+* **llm-gateway:** new service, the one path to language models: provider keys, fallback, usage, spend caps and rate limits
+* **agent-registry:** new service, a catalogue of agents, MCP servers and models
+* **plimsoll:** new service that forecasts node demand and plans capacity through nodes-manager
+* **nodes-manager:** capacity, prices and GPUs for each node pool
+* **agent-runtime:** interrupted runs can resume; more evaluation cases for the agents
+* **cicd-gateway, build-service:** platform pipelines, run notices and GitOps deployment
+
+### Bug fixes
+
+* **terraform-runner:** Terraform 1.17.3 and kubectl 1.32.13
+
+### Dependencies
+
+* update the Go modules of every service
+
 ## [0.1.3](https://github.com/tantiliumlabs/cloudrunner/compare/v0.1.1...v0.1.3) (2026-12-31)
 
 **Security release: upgrade as soon as you can.** auth-service returned email verification and password reset codes in its API responses, so anyone who knew a user's email address could take over the account. All earlier versions are affected.
