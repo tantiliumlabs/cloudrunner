@@ -104,10 +104,10 @@ A release published with the default `GITHUB_TOKEN` doesn't start other workflow
 
 When GitHub Actions isn't available, a maintainer makes the release by hand: the same images, SBOMs, provenance and chart, signed with the project's own key instead. The public half is [`cosign.pub`](cosign.pub). The release notes say when a release is signed this way.
 
-To check an image signed with the project's key (0.1.3), with cosign 3 or later:
+To check an image signed with the project's key (0.1.3 and 0.1.4), with cosign 3 or later:
 
 ```bash
-cosign verify ghcr.io/tantiliumlabs/cloudrunner/kubeopera-api:0.1.3 \
+cosign verify ghcr.io/tantiliumlabs/cloudrunner/kubeopera-api:0.1.4 \
   --key https://raw.githubusercontent.com/tantiliumlabs/cloudrunner/main/cosign.pub
 ```
 
