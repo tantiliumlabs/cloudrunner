@@ -15,9 +15,13 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
+
+// MinActiveScenarios is the smallest eval suite a run agent may leave draft with.
+const MinActiveScenarios = 10
 
 //go:embed */agent.yaml */prompt.md */evals/*.json
 var files embed.FS
@@ -68,9 +72,25 @@ type Model struct {
 	Needs []string `yaml:"needs" json:"needs,omitempty"`
 }
 
-// Limits bound one run or answer.
+// Limits bound one run or answer. Only max_iterations is required; an unset
+// limit is not enforced (a run's time is still bounded by AGENT_RUN_TIMEOUT
+// per attempt).
 type Limits struct {
 	MaxIterations int `yaml:"max_iterations" json:"max_iterations"`
+	// MaxTokens bounds the tokens of all the run's model calls (input,
+	// output and cache), across attempts and fallbacks.
+	MaxTokens int64 `yaml:"max_tokens,omitempty" json:"max_tokens,omitempty"`
+	// MaxCostUSD bounds what the run's model calls cost.
+	MaxCostUSD float64 `yaml:"max_cost_usd,omitempty" json:"max_cost_usd,omitempty"`
+	// MaxDuration bounds the run from its start to its end, across
+	// attempts, as a Go duration ("15m").
+	MaxDuration string `yaml:"max_duration,omitempty" json:"max_duration,omitempty"`
+}
+
+// Duration is MaxDuration parsed; 0 when unset.
+func (l Limits) Duration() time.Duration {
+	d, _ := time.ParseDuration(l.MaxDuration)
+	return d
 }
 
 // ToolGrant is one tool the agent may use and what using it can do.
@@ -255,6 +275,14 @@ func loadOne(fsys fs.FS, dir string) (*Definition, error) {
 	if d.Limits.MaxIterations < 1 {
 		return nil, fmt.Errorf("limits.max_iterations must be at least 1")
 	}
+	if d.Limits.MaxTokens < 0 || d.Limits.MaxCostUSD < 0 {
+		return nil, fmt.Errorf("limits.max_tokens and limits.max_cost_usd cannot be negative")
+	}
+	if d.Limits.MaxDuration != "" {
+		if dur, err := time.ParseDuration(d.Limits.MaxDuration); err != nil || dur < time.Minute {
+			return nil, fmt.Errorf("limits.max_duration %q must be a duration of at least 1m, e.g. 15m", d.Limits.MaxDuration)
+		}
+	}
 	if len(d.Tools) == 0 {
 		return nil, fmt.Errorf("tools is required: list every tool the agent may use")
 	}
@@ -307,6 +335,9 @@ func loadOne(fsys fs.FS, dir string) (*Definition, error) {
 	// chat agents get theirs in phase 6.
 	if d.Interface == "run" && d.Runtime == "agent-core" && len(d.Scenarios) == 0 {
 		return nil, fmt.Errorf("evals/ needs at least one scenario")
+	}
+	if d.Status == "active" && d.Interface == "run" && len(d.Scenarios) < MinActiveScenarios {
+		return nil, fmt.Errorf("status active needs at least %d scenarios in evals/, has %d", MinActiveScenarios, len(d.Scenarios))
 	}
 	d.Digest = "sha256:" + hex.EncodeToString(h.Sum(nil))
 	return &d, nil

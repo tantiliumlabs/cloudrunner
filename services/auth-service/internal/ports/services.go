@@ -1,6 +1,7 @@
 package ports
 
 import (
+	"strings"
 	"context"
 	"time"
 
@@ -124,7 +125,32 @@ type CacheService interface {
 // Mailer emails one-time codes to the person who owns the address. Codes go
 // only by email: an API response that carried one would let anyone who knows
 // an address verify it or reset its password.
+// Each email takes the Site the person is using: it decides the email's look
+// and where its links go.
 type Mailer interface {
-	SendVerificationCode(ctx context.Context, to, firstName, lastName, code string) error
-	SendPasswordResetCode(ctx context.Context, to, code string) error
+	// SendVerificationCode emails code to a new account's address; userID
+	// goes into the link to the site's verify page.
+	SendVerificationCode(ctx context.Context, site Site, to, firstName, lastName, userID, code string) error
+	SendPasswordResetCode(ctx context.Context, site Site, to, code string) error
+	// SendWelcome greets a user whose address has just been verified.
+	SendWelcome(ctx context.Context, site Site, to, firstName, lastName, username string) error
+}
+
+// Site is the website a person signs up or resets a password on.
+type Site string
+
+const (
+	// SitePlatform is the Tantilium platform, the default.
+	SitePlatform Site = ""
+	// SiteLearning is Tantilium Learning.
+	SiteLearning Site = "learning"
+)
+
+// ParseSite reads a request's site field. Anything it doesn't know is the
+// platform, so a request can't name an arbitrary site.
+func ParseSite(value string) Site {
+	if strings.EqualFold(strings.TrimSpace(value), string(SiteLearning)) {
+		return SiteLearning
+	}
+	return SitePlatform
 }

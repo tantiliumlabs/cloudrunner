@@ -14,7 +14,7 @@ import (
 // The API reports on the platform and its calls cost money, so a tenant's
 // login is refused; the model has no kubectl endpoint for anyone.
 func TestTenantsAreRefused(t *testing.T) {
-	h := newAgent(nil, "kubeopera-core", "", nil).router(authMiddleware.NewJWTAuth("test-secret"))
+	h := newAgent(nil, "kubeopera-core", "").router(authMiddleware.NewJWTAuth("test-secret"))
 	call := func(method, path, userType string) int {
 		tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 			"user_id": "u1", "email": "u1@example.com", "user_type": userType, "exp": time.Now().Add(time.Hour).Unix(),

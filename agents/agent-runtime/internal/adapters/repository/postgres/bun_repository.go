@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -127,4 +129,50 @@ func (r *RunRepository) ListMessages(ctx context.Context, runID string) ([]*doma
 	var msgs []*domain.AgentMessage
 	err := r.db.NewSelect().Model(&msgs).Where("run_id = ?", runID).OrderExpr("created_at ASC").Scan(ctx)
 	return msgs, err
+}
+
+type runCheckpoint struct {
+	bun.BaseModel `bun:"table:agents.run_checkpoints"`
+	RunID         string          `bun:"run_id,pk"`
+	Iterations    int             `bun:"iterations"`
+	Messages      json.RawMessage `bun:"messages,type:jsonb"`
+	UpdatedAt     time.Time       `bun:"updated_at"`
+}
+
+func (r *RunRepository) SaveCheckpoint(ctx context.Context, runID string, iterations int, messages []byte) error {
+	cp := &runCheckpoint{RunID: runID, Iterations: iterations, Messages: messages, UpdatedAt: time.Now().UTC()}
+	_, err := r.db.NewInsert().Model(cp).
+		On("CONFLICT (run_id) DO UPDATE").
+		Set("iterations = EXCLUDED.iterations, messages = EXCLUDED.messages, updated_at = EXCLUDED.updated_at").
+		Exec(ctx)
+	return err
+}
+
+func (r *RunRepository) LoadCheckpoint(ctx context.Context, runID string) ([]byte, int, error) {
+	cp := &runCheckpoint{}
+	err := r.db.NewSelect().Model(cp).Where("run_id = ?", runID).Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	return cp.Messages, cp.Iterations, nil
+}
+
+func (r *RunRepository) DeleteCheckpoint(ctx context.Context, runID string) error {
+	_, err := r.db.NewDelete().Model((*runCheckpoint)(nil)).Where("run_id = ?", runID).Exec(ctx)
+	return err
+}
+
+func (r *RunRepository) PruneCheckpoints(ctx context.Context) (int, error) {
+	res, err := r.db.NewDelete().Model((*runCheckpoint)(nil)).
+		Where("run_id IN (SELECT id FROM agents.runs WHERE status NOT IN (?))",
+			bun.List([]domain.RunStatus{domain.RunStatusPending, domain.RunStatusRunning})).
+		Exec(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
 }

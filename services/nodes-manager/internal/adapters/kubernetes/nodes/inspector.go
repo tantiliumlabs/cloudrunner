@@ -650,7 +650,8 @@ func instanceID(providerID string) string {
 		parts := strings.Split(providerID, "/")
 		return parts[len(parts)-1]
 	case strings.HasPrefix(providerID, "azure://"):
-		return strings.TrimPrefix(providerID, "azure://")
+		// Azure spells the same ID in different case in different places.
+		return strings.ToLower(strings.TrimPrefix(providerID, "azure://"))
 	}
 	return ""
 }

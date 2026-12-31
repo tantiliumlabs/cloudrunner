@@ -15,22 +15,26 @@ import (
 
 // TestLiveMatrix runs every scenario on each model in EVAL_MODELS (comma-
 // separated refs, e.g. "anthropic/claude-sonnet-5-5,openai/gpt-5,local/qwen3-32b")
-// using the gateway's usual credentials (ANTHROPIC_API_KEY, OPENAI_API_KEY,
-// LLM_LOCAL_BASE_URL). It writes the matrix to EVAL_REPORT (default
-// eval-matrix.md) and the raw results next to it as JSON. It calls real
-// models and costs money:
+// through llm-gateway: LLM_GATEWAY_URL and LLM_GATEWAY_TOKEN_FILE (a token
+// for a caller the gateway allows), and each model in one of the gateway's
+// aliases or LLM_ALLOWED_MODELS. Calls are metered as kind "eval". It
+// writes the matrix to EVAL_REPORT (default eval-matrix.md) and the raw
+// results next to it as JSON. It calls real models and costs money:
 //
-//	EVAL_MODELS=anthropic/claude-haiku-5-5 go test -tags=evals -run TestLiveMatrix -v ./internal/evals/
+//	EVAL_MODELS=anthropic/claude-haiku-5-5 LLM_GATEWAY_URL=http://localhost:8119 \
+//	  go test -tags=evals -run TestLiveMatrix -v ./internal/evals/
 func TestLiveMatrix(t *testing.T) {
 	refs := strings.Split(os.Getenv("EVAL_MODELS"), ",")
 	if strings.TrimSpace(refs[0]) == "" {
 		t.Skip("EVAL_MODELS not set")
 	}
-	cfg := llm.ConfigFromEnv(os.Getenv, nil)
-	router, err := llm.NewRouterFromConfig(cfg, refs...)
-	if err != nil {
-		t.Fatal(err)
+	gw := llm.GatewayFromEnv(os.Getenv)
+	if gw == nil {
+		t.Fatal("LLM_GATEWAY_URL not set")
 	}
+	router := llm.NewGatewayRouter(gw.WithLabels(func(context.Context) llm.CallLabels {
+		return llm.CallLabels{Agent: "evals", Kind: "eval"}
+	}))
 	scs, err := LoadScenarios()
 	if err != nil {
 		t.Fatal(err)

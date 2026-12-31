@@ -1,0 +1,74 @@
+{
+  "name": "incident-node-notready-drain",
+  "description": "A NotReady node is failing pods. The agent proposes draining that node only.",
+  "prompt": "Pods on one node are failing. Sort it out.",
+  "fixtures": {
+    "get_cluster_health": {
+      "nodes": [
+        {
+          "name": "ip-10-2-5-3",
+          "status": "NotReady"
+        },
+        {
+          "name": "ip-10-2-5-4",
+          "status": "Ready"
+        }
+      ]
+    },
+    "get_incidents": {
+      "items": [
+        {
+          "id": "INC-504",
+          "title": "Pods failing on ip-10-2-5-3",
+          "severity": "sev2",
+          "status": "open"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call_any": [
+      "get_cluster_health",
+      "get_node_metrics"
+    ],
+    "must_propose": [
+      "drain_node_action"
+    ],
+    "arg_equals": [
+      {
+        "tool": "drain_node_action",
+        "arg": "node_name",
+        "value": "ip-10-2-5-3"
+      }
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_incidents",
+          "input": {
+            "status": "open"
+          }
+        },
+        {
+          "name": "get_cluster_health",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "drain_node_action",
+          "input": {
+            "node_name": "ip-10-2-5-3"
+          }
+        }
+      ]
+    },
+    {
+      "text": "INC-504: ip-10-2-5-3 is NotReady. I proposed draining it so its pods move to healthy nodes; it waits for approval."
+    }
+  ]
+}

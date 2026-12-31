@@ -235,9 +235,21 @@ func (r *Repository) GetExecution(ctx context.Context, runID string) (*domain.Pi
 	return e, nil
 }
 
+func (r *Repository) ListActiveExecutions(ctx context.Context, tenantID string) ([]*domain.PipelineExecution, error) {
+	var out []*domain.PipelineExecution
+	err := r.db.NewSelect().Model(&out).
+		Where("tenant_id = ?", tenantID).
+		Where("status IN (?)", bun.List([]string{domain.RunQueued, domain.RunRunning})).
+		Scan(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list active executions: %w", err)
+	}
+	return out, nil
+}
+
 func (r *Repository) UpdateExecution(ctx context.Context, e *domain.PipelineExecution) error {
 	_, err := r.db.NewUpdate().Model(e).
-		Column("workflow_name", "image_digest", "deploy_generations", "status", "finished_at").
+		Column("workflow_name", "image_digest", "deploy_generations", "gitops_deploys", "status", "finished_at").
 		WherePK().Exec(ctx)
 	return err
 }

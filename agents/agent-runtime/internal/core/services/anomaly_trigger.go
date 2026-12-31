@@ -102,7 +102,11 @@ func anomalyPrompt(ev *domain.AnomalyEvent) string {
 	if ev.Namespace != "" {
 		fmt.Fprintf(&b, " in namespace %s", clip(ev.Namespace, 80))
 	}
-	fmt.Fprintf(&b, ": value %.2f against a baseline of %.2f (z-score %.1f).\n", ev.Value, ev.Baseline, ev.ZScore)
+	if ev.Value != 0 || ev.Baseline != 0 || ev.ZScore != 0 {
+		fmt.Fprintf(&b, ": value %.2f against a baseline of %.2f (z-score %.1f).\n", ev.Value, ev.Baseline, ev.ZScore)
+	} else {
+		b.WriteString(".\n") // a forecast: the message says it all
+	}
 	if ev.Message != "" {
 		fmt.Fprintf(&b, "Detector message: %s\n", clip(ev.Message, 300))
 	}

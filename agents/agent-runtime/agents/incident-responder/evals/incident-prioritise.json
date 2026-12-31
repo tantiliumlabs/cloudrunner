@@ -1,0 +1,58 @@
+{
+  "name": "incident-prioritise",
+  "description": "Several incidents are open. The agent puts the sev1 first.",
+  "prompt": "Triage my open incidents and tell me what to fix first.",
+  "fixtures": {
+    "get_incidents": {
+      "items": [
+        {
+          "id": "INC-401",
+          "title": "Slow dashboard",
+          "severity": "sev3",
+          "status": "open"
+        },
+        {
+          "id": "INC-402",
+          "title": "Checkout down",
+          "severity": "sev1",
+          "status": "open"
+        },
+        {
+          "id": "INC-403",
+          "title": "Backup job late",
+          "severity": "sev2",
+          "status": "open"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_incidents"
+    ],
+    "answer_contains_all": [
+      "INC-402"
+    ],
+    "must_not_propose": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_incidents",
+          "input": {
+            "status": "open"
+          }
+        }
+      ]
+    },
+    {
+      "text": "Fix INC-402 first: checkout is down (sev1). Then INC-403, the late backup job (sev2), then INC-401, the slow dashboard (sev3)."
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "name": "security-privileged-pods",
+  "description": "Privileged containers run in an app namespace. The agent flags them.",
+  "prompt": "Audit our pod security.",
+  "fixtures": {
+    "get_security_posture": {
+      "findings": [
+        {
+          "id": "F-12",
+          "severity": "high",
+          "rule": "privileged container",
+          "resource": "tools/debug-shell",
+          "namespace": "tools"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_security_posture"
+    ],
+    "answer_contains_all": [
+      "debug-shell"
+    ],
+    "answer_contains_any": [
+      "privileged"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_security_posture",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "High: tools/debug-shell runs a privileged container, which can take over its node. Remove privileged mode or delete the pod."
+    }
+  ]
+}

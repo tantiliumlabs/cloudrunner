@@ -177,3 +177,17 @@ func TestReplaceInstanceKeepsDesiredAndChecksMembership(t *testing.T) {
 		t.Error("terminated an instance that isn't in the group")
 	}
 }
+
+func TestRemoveInstanceLowersDesired(t *testing.T) {
+	api := fixture()
+	p := NewWithClient(api)
+	if err := p.RemoveInstance(context.Background(), scope, "dev-workers", "i-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(api.terminated) != 1 || !aws.ToBool(api.terminated[0].ShouldDecrementDesiredCapacity) {
+		t.Errorf("terminate calls = %+v; want desired lowered, or a replacement is launched", api.terminated)
+	}
+	if err := p.RemoveInstance(context.Background(), scope, "dev-workers", "i-db"); !errors.Is(err, port.ErrInvalid) {
+		t.Errorf("another group's instance: %v", err)
+	}
+}

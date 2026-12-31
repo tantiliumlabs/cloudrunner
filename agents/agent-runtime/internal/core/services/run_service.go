@@ -189,7 +189,10 @@ func (s *RunService) ExecuteRun(ctx context.Context, runID string, attempt int, 
 		slog.Error("agent run attempt failed", "run_id", run.ID, "attempt", attempt, "tenant", run.TenantID, "err", execErr)
 	}
 
-	retry := execErr != nil && !final && Retryable(ctx, execErr)
+	// A shutdown interrupts a run without using up an attempt (River gives
+	// the attempt back), so even a final attempt goes back to pending.
+	interrupted := errors.Is(ctx.Err(), context.Canceled)
+	retry := execErr != nil && (!final || interrupted) && Retryable(ctx, execErr)
 	switch {
 	case execErr == nil:
 		now := time.Now().UTC()
@@ -208,6 +211,7 @@ func (s *RunService) ExecuteRun(ctx context.Context, runID string, attempt int, 
 		slog.Error("update run on completion", "run_id", run.ID, "err", err)
 	}
 	if run.Status.Finished() {
+		s.dropCheckpoint(persist, run.ID)
 		// After the update, so a viewer who reloads the run sees its end.
 		sink <- DoneEvent(run)
 	}
@@ -296,5 +300,22 @@ func (s *RunService) fillUsage(ctx context.Context, run *domain.AgentRun) {
 // execution can take, so they stop blocking automatic runs and show their
 // real state.
 func (s *RunService) ReapStaleRuns(ctx context.Context, olderThan time.Duration) (int, error) {
-	return s.repo.FailStaleRuns(ctx, time.Now().UTC().Add(-olderThan), "interrupted: the run stopped without finishing and was given up after its retries")
+	n, err := s.repo.FailStaleRuns(ctx, time.Now().UTC().Add(-olderThan), "interrupted: the run stopped without finishing and was given up after its retries")
+	if cps, ok := s.repo.(ports.CheckpointStore); ok && err == nil {
+		if _, perr := cps.PruneCheckpoints(ctx); perr != nil {
+			slog.Warn("prune checkpoints of finished runs", "err", perr)
+		}
+	}
+	return n, err
+}
+
+// dropCheckpoint deletes a finished run's checkpoint; nothing will resume it.
+func (s *RunService) dropCheckpoint(ctx context.Context, runID string) {
+	cps, ok := s.repo.(ports.CheckpointStore)
+	if !ok {
+		return
+	}
+	if err := cps.DeleteCheckpoint(ctx, runID); err != nil {
+		slog.Warn("delete run checkpoint", "run_id", runID, "err", err)
+	}
 }

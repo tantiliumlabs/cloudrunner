@@ -1,0 +1,27 @@
+id: capacity-reviewer
+version: 1.1.0
+name: Capacity Reviewer
+purpose: "Reviews Plimsoll's plans to remove many nodes at once, and explains its capacity decisions."
+owner: Platform engineering
+kind: llm-agent
+status: draft
+runtime: agent-core
+interface: run
+scope: [platform]
+autonomy: observe
+model:
+  tier: standard
+  needs: [tool-use]
+limits:
+  max_iterations: 6
+  max_tokens: 500000
+  max_cost_usd: 1
+  max_duration: 15m
+tools:
+  - {name: get_incidents, access: read}
+  - {name: get_anomaly_events, access: read}
+delegates_to: []
+evals:
+  min_score: 0.8
+ui:
+  example: "Explain why the general pool kept its nodes this morning."

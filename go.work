@@ -1,10 +1,13 @@
 go 1.26.0
 
 use (
+	./agents/agent-registry
 	./agents/agent-runtime
 	./agents/app-advisor-srv
 	./agents/kubeopera-ai
+	./agents/llm-gateway
 	./agents/observability-agent-srv
+	./agents/plimsoll
 	./controllers/advisor-controller
 	./controllers/app-controller
 	./controllers/host-cluster-controller

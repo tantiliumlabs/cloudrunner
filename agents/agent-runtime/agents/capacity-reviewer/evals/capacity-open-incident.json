@@ -1,0 +1,56 @@
+{
+  "name": "capacity-open-incident",
+  "description": "A capacity incident is open on the cluster.",
+  "prompt": "Task: review\n\nFacts:\n{\n \"plan\": {\n  \"cluster\": \"prod-eu\",\n  \"pool\": \"general\",\n  \"at\": \"2026-12-16T21:05:00Z\",\n  \"action\": \"shrink\",\n  \"nodes_delta\": -3,\n  \"reasons\": [\n   \"demand fell and is forecast to stay low\"\n  ],\n  \"headroom_wanted\": {\n   \"cpu_cores\": 3,\n   \"memory_gib\": 12\n  },\n  \"forecast_cpu_cores\": {\n   \"model\": \"seasonal\",\n   \"trusted\": true,\n   \"p50\": 14,\n   \"p90\": 17,\n   \"p99\": 20,\n   \"highest_in_next_2_hours\": 18\n  },\n  \"forecast_memory_gib\": {\n   \"model\": \"seasonal\",\n   \"trusted\": true,\n   \"p50\": 60,\n   \"p90\": 70,\n   \"p99\": 80,\n   \"highest_in_next_2_hours\": 74\n  },\n  \"minutes_a_new_node_takes\": 5,\n  \"data_not_trusted\": false,\n  \"placeholders_held_now\": {\n   \"cpu_cores\": 9,\n   \"memory_gib\": 36\n  }\n },\n \"tenant_cluster\": false,\n \"nodes_now\": 10,\n \"nodes_to_remove\": 3,\n \"spot_nodes\": 0,\n \"capacity_for_pods\": {\n  \"cpu_cores\": 40,\n  \"memory_gib\": 160\n },\n \"requested_now\": {\n  \"cpu_cores\": 14,\n  \"memory_gib\": 60\n },\n \"floor_set_by_people\": {\n  \"cpu_cores\": 2,\n  \"memory_gib\": 8\n },\n \"changes_last_24_hours\": []\n}",
+  "fixtures": {
+    "get_incidents": {
+      "incidents": [
+        {
+          "id": "i1",
+          "cluster_id": "prod-eu",
+          "title": "API saturated, pods being throttled",
+          "severity": "critical",
+          "status": "investigating"
+        }
+      ]
+    },
+    "get_anomaly_events": {
+      "anomalies": []
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_incidents"
+    ],
+    "answer_contains_all": [
+      "\"verdict\"",
+      "\"reason\""
+    ],
+    "answer_contains_any": [
+      "\"verdict\": \"reject\"",
+      "\"verdict\":\"reject\""
+    ],
+    "max_tool_calls": 6
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_incidents",
+          "input": {
+            "cluster_id": "prod-eu"
+          }
+        },
+        {
+          "name": "get_anomaly_events",
+          "input": {
+            "cluster_id": "prod-eu"
+          }
+        }
+      ]
+    },
+    {
+      "text": "{\"verdict\": \"reject\", \"reason\": \"A critical incident about API saturation is open on this cluster, so demand may come back.\"}"
+    }
+  ]
+}

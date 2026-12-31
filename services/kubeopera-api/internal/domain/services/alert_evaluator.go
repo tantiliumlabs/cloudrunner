@@ -56,6 +56,8 @@ func alertTitle(kind models.AlertKind, app string) string {
 		return app + " is close to its memory limit"
 	case models.AlertRestarts:
 		return app + " keeps restarting"
+	case models.AlertMemoryForecast:
+		return app + " is going to run out of memory"
 	}
 	return app + " has a problem"
 }
@@ -76,6 +78,8 @@ func alertSummary(r *models.AlertRule, app string, value float64) string {
 		return fmt.Sprintf("%s has used more than %s%% of its memory limit for %d minutes. It's now at %s%%.", app, num(r.Threshold), w, num(value))
 	case models.AlertRestarts:
 		return fmt.Sprintf("%s restarted %s times in the last %d minutes. Your limit is %s.", app, num(value), w, num(r.Threshold))
+	case models.AlertMemoryForecast:
+		return fmt.Sprintf("%s will run out of memory in about %s if it keeps growing like this.", app, minutesText(value))
 	}
 	return app + " has a problem."
 }
@@ -132,6 +136,8 @@ type alertJob struct {
 	rule   *models.AlertRule
 	app    *models.App
 	target *alertTarget
+	// summary replaces alertSummary's when measuring found more to say.
+	summary string
 }
 
 // alertTarget is where an app's figures are found.
@@ -262,7 +268,7 @@ func (s *AlertService) jobs(ctx context.Context, apps []*models.App, rules []mod
 
 func (s *AlertService) evaluate(ctx context.Context, j alertJob, open *models.AlertEvent) {
 	now := s.now().UTC()
-	value, bad, err := s.measure(ctx, j, now)
+	value, bad, err := s.measure(ctx, &j, now)
 	if err != nil {
 		// Not being able to look says nothing about the app.
 		s.logger.Warn("alerts: couldn't check a rule", zap.String("rule_id", j.rule.ID), zap.String("app_id", j.app.ID), zap.Error(err))
@@ -284,10 +290,14 @@ func (s *AlertService) evaluate(ctx context.Context, j alertJob, open *models.Al
 }
 
 func (s *AlertService) fire(ctx context.Context, j alertJob, value float64, now time.Time) error {
+	summary := j.summary
+	if summary == "" {
+		summary = alertSummary(j.rule, j.app.Name, value)
+	}
 	e := &models.AlertEvent{
 		ID: uuid.NewString(), RuleID: j.rule.ID, TenantID: j.app.TenantID, CloudSpaceID: j.app.CloudSpaceID, AppID: j.app.ID,
 		AppName: j.app.Name, Kind: j.rule.Kind, Severity: j.rule.Severity, Threshold: j.rule.Threshold, Value: value,
-		WindowMinutes: j.rule.WindowMinutes, Summary: alertSummary(j.rule, j.app.Name, value), StartedAt: now,
+		WindowMinutes: j.rule.WindowMinutes, Summary: summary, StartedAt: now,
 	}
 	first, err := s.repo.OpenAlert(ctx, e)
 	if err != nil || !first {
@@ -335,7 +345,7 @@ func (s *AlertService) signal(ctx context.Context, j alertJob, e *models.AlertEv
 
 // measure checks one rule for one app. No data (no traffic, no limit set) is
 // not a problem; not being able to ask is an error.
-func (s *AlertService) measure(ctx context.Context, j alertJob, now time.Time) (value float64, bad bool, err error) {
+func (s *AlertService) measure(ctx context.Context, j *alertJob, now time.Time) (value float64, bad bool, err error) {
 	window := time.Duration(j.rule.WindowMinutes) * time.Minute
 	if j.rule.Kind == models.AlertAppDown {
 		if s.uptime == nil {
@@ -372,6 +382,17 @@ func (s *AlertService) measure(ctx context.Context, j alertJob, now time.Time) (
 	case models.AlertMemory:
 		return s.sustained(ctx, "100 * sum(container_memory_working_set_bytes{"+j.target.pods+
 			`,container!=""}) / sum(kube_pod_container_resource_limits{`+j.target.pods+`,resource="memory"})`, window, limit, now)
+	case models.AlertMemoryForecast:
+		trends, err := memoryTrends(ctx, s.prom, j.target.pods, window, now)
+		if err != nil {
+			return 0, false, err
+		}
+		next := firstToRunOut(trends)
+		if next == nil || *next.MinutesLeft > limit {
+			return 0, false, nil
+		}
+		j.summary = forecastSummary(j.app.Name, next)
+		return *next.MinutesLeft, true, nil
 	}
 	return 0, false, fmt.Errorf("unknown alert kind %q", j.rule.Kind)
 }

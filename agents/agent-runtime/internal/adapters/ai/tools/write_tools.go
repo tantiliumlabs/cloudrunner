@@ -17,6 +17,7 @@ var WriteTools = map[string]bool{
 // agent run the namespace of a tenant's run is fixed.
 var AgentOnlyTools = map[string]bool{
 	"get_deployment_revisions": true,
+	"get_app_memory_trend":     true,
 }
 
 // IsWriteTool reports whether a tool changes cluster state.

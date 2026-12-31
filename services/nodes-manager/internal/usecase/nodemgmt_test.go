@@ -107,6 +107,7 @@ type fakeProvider struct {
 	setErr   error
 	changes  []entity.SizeChange
 	replaced []string
+	removed  []string
 }
 
 func (p *fakeProvider) Provider() string { return "aws" }
@@ -146,6 +147,17 @@ func (p *fakeProvider) SetSize(_ context.Context, _ port.ClusterScope, id string
 	if c.Desired != nil {
 		g.Desired = *c.Desired
 	}
+	return nil
+}
+
+func (p *fakeProvider) RemoveInstance(_ context.Context, _ port.ClusterScope, id, instanceID string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.setErr != nil {
+		return p.setErr
+	}
+	p.removed = append(p.removed, id+"/"+instanceID)
+	p.groups[id].Desired--
 	return nil
 }
 

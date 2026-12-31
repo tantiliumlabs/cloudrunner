@@ -16,7 +16,14 @@ import (
 // Notifier sends plain-text emails.
 type Notifier struct {
 	baseURL string
+	apiKey  string
 	client  *http.Client
+}
+
+// WithAPIKey sets the key sent as X-API-Key: Xenia requires each caller's own.
+func (n *Notifier) WithAPIKey(key string) *Notifier {
+	n.apiKey = strings.TrimSpace(key)
+	return n
 }
 
 func NewNotifier(baseURL string) *Notifier {
@@ -36,6 +43,9 @@ func (n *Notifier) SendEmail(ctx context.Context, to, subject, body, kind string
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if n.apiKey != "" {
+		req.Header.Set("X-API-Key", n.apiKey)
+	}
 	resp, err := n.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("xenia: %w", err)

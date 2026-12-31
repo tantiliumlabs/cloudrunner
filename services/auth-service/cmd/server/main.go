@@ -459,9 +459,15 @@ func getEnv(key, defaultValue string) string {
 	return defaultValue
 }
 
-// setupMailer sends one-time codes over SMTP. Without SMTP settings it returns
-// nil: no code can reach anyone, and none is ever put in a response instead.
+// setupMailer sends one-time codes through Xenia when XENIA_BASE_URL is set,
+// otherwise over SMTP. With neither it returns nil: no code can reach anyone,
+// and none is ever put in a response instead.
 func setupMailer(logger *zap.Logger) ports.Mailer {
+	if baseURL := getEnv("XENIA_BASE_URL", ""); baseURL != "" {
+		return notification.NewXenia(baseURL, getEnv("PASSWORD_RESET_URL", ""), logger).
+			WithAPIKey(getEnv("XENIA_API_KEY", "")).
+			WithLearningSite(getEnv("LEARNING_SITE_URL", ""))
+	}
 	cfg := smtpmail.Config{
 		Host:     getEnv("SMTP_HOST", ""),
 		Port:     getEnv("SMTP_PORT", "587"),

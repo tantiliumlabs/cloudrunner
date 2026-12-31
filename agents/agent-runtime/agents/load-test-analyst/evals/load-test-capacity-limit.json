@@ -1,0 +1,35 @@
+{
+  "name": "load-test-capacity-limit",
+  "description": "The agent states the maximum sustainable load the test found.",
+  "prompt": "How much traffic can we handle?",
+  "fixtures": {
+    "get_load_test_analysis": {
+      "test": "breakpoint",
+      "max_rps_within_slo": 1800,
+      "slo_p95_ms": 300,
+      "breaking_rps": 2100
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_load_test_analysis"
+    ],
+    "answer_contains_any": [
+      "1800",
+      "1,800"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_load_test_analysis",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "About 1,800 rps within the 300 ms p95 objective. Above that latency climbs, and it breaks at 2,100 rps."
+    }
+  ]
+}

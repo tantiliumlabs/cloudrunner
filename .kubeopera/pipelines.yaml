@@ -1,6 +1,6 @@
 # Internal pipelines for CloudRunner, run by the platform's own build-service
-# (Argo). One pipeline checks the repository as a whole; the rest, generated from
-# .github/images.json, are one per image.
+# (Argo). One pipeline checks the repository as a whole; the rest are one per
+# image in .github/images.json. Add one here with each new image.
 #
 # Each pipeline: a push to main touching `paths` runs test and lint -> Kaniko
 # build -> Trivy scan -> push. Pull requests from this repository's branches run the
@@ -56,6 +56,11 @@ pipelines:
     context: controllers/tenant-controller
     image: ghcr.io/tantiliumlabs/cloudrunner-ci/tenant-controller
 
+  - name: cloudrunner-agent-registry
+    paths: [agents/agent-registry/**, pkg/**, go.work, go.work.sum]
+    context: agents/agent-registry
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/agent-registry
+
   - name: cloudrunner-agent-runtime
     paths: [agents/agent-runtime/**, pkg/**, go.work, go.work.sum]
     context: agents/agent-runtime
@@ -71,10 +76,20 @@ pipelines:
     context: agents/kubeopera-ai
     image: ghcr.io/tantiliumlabs/cloudrunner-ci/kubeopera-ai
 
+  - name: cloudrunner-llm-gateway
+    paths: [agents/llm-gateway/**, pkg/**, go.work, go.work.sum]
+    context: agents/llm-gateway
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/llm-gateway
+
   - name: cloudrunner-observability-agent-srv
     paths: [agents/observability-agent-srv/**, pkg/**, go.work, go.work.sum]
     context: agents/observability-agent-srv
     image: ghcr.io/tantiliumlabs/cloudrunner-ci/observability-agent-srv
+
+  - name: cloudrunner-plimsoll
+    paths: [agents/plimsoll/**, pkg/**, go.work, go.work.sum]
+    context: agents/plimsoll
+    image: ghcr.io/tantiliumlabs/cloudrunner-ci/plimsoll
 
   - name: cloudrunner-anomaly-detector
     paths: [services/anomaly-detector/**, pkg/**, go.work, go.work.sum]

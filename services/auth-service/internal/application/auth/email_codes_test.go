@@ -19,17 +19,23 @@ import (
 type sentEmail struct{ kind, to, code string }
 
 type fakeMailer struct {
-	sent []sentEmail
-	err  error
+	sent  []sentEmail
+	sites []ports.Site
+	err   error
 }
 
-func (f *fakeMailer) SendVerificationCode(_ context.Context, to, _, _, code string) error {
-	f.sent = append(f.sent, sentEmail{"verify", to, code})
+func (f *fakeMailer) SendVerificationCode(_ context.Context, site ports.Site, to, _, _, _, code string) error {
+	f.sent, f.sites = append(f.sent, sentEmail{"verify", to, code}), append(f.sites, site)
 	return f.err
 }
 
-func (f *fakeMailer) SendPasswordResetCode(_ context.Context, to, code string) error {
-	f.sent = append(f.sent, sentEmail{"reset", to, code})
+func (f *fakeMailer) SendWelcome(_ context.Context, site ports.Site, to, _, _, _ string) error {
+	f.sent, f.sites = append(f.sent, sentEmail{"welcome", to, ""}), append(f.sites, site)
+	return f.err
+}
+
+func (f *fakeMailer) SendPasswordResetCode(_ context.Context, site ports.Site, to, code string) error {
+	f.sent, f.sites = append(f.sent, sentEmail{"reset", to, code}), append(f.sites, site)
 	return f.err
 }
 
@@ -64,27 +70,27 @@ func TestForgotPasswordEmailsTheCodeAndReturnsNothing(t *testing.T) {
 	rig.users.On("GetByEmail", mock.Anything, "ada@example.com").Return(owner, nil)
 	rig.otp.On("GenerateEmailOTP", mock.Anything, owner.ID).Return("482913", nil)
 
-	require.NoError(t, rig.service.ForgotPassword(context.Background(), "ada@example.com"))
+	require.NoError(t, rig.service.ForgotPassword(context.Background(), "ada@example.com", ports.SitePlatform))
 	assert.Equal(t, []sentEmail{{"reset", "ada@example.com", "482913"}}, rig.mailer.sent)
 }
 
 func TestForgotPasswordLooksTheSameForUnknownAddressesAndMailFailures(t *testing.T) {
 	rig := newCodeRig(1)
 	rig.users.On("GetByEmail", mock.Anything, "nobody@example.com").Return(nil, ports.ErrUserNotFound)
-	require.NoError(t, rig.service.ForgotPassword(context.Background(), "nobody@example.com"))
+	require.NoError(t, rig.service.ForgotPassword(context.Background(), "nobody@example.com", ports.SitePlatform))
 	assert.Empty(t, rig.mailer.sent)
 
 	rig = newCodeRig(1)
-	rig.mailer.err = errors.New("mail server down")
+	rig.mailer.err = errors.New("xenia down")
 	owner := &user.User{ID: uuid.New(), Email: "ada@example.com"}
 	rig.users.On("GetByEmail", mock.Anything, "ada@example.com").Return(owner, nil)
 	rig.otp.On("GenerateEmailOTP", mock.Anything, owner.ID).Return("482913", nil)
-	require.NoError(t, rig.service.ForgotPassword(context.Background(), "ada@example.com"))
+	require.NoError(t, rig.service.ForgotPassword(context.Background(), "ada@example.com", ports.SitePlatform))
 }
 
 func TestForgotPasswordIsRateLimitedBeforeLookingUpTheAddress(t *testing.T) {
 	rig := newCodeRig(6)
-	err := rig.service.ForgotPassword(context.Background(), "ada@example.com")
+	err := rig.service.ForgotPassword(context.Background(), "ada@example.com", ports.SitePlatform)
 	assert.ErrorIs(t, err, auth.ErrTooManyAttempts)
 	rig.users.AssertNotCalled(t, "GetByEmail", mock.Anything, mock.Anything)
 }
@@ -118,20 +124,49 @@ func TestSendVerificationEmail(t *testing.T) {
 	rig.users.On("GetByID", mock.Anything, pending.ID).Return(pending, nil)
 	rig.otp.On("GenerateEmailOTP", mock.Anything, pending.ID).Return("111222", nil)
 
-	require.NoError(t, rig.service.SendVerificationEmail(context.Background(), pending.ID))
+	require.NoError(t, rig.service.SendVerificationEmail(context.Background(), pending.ID, ports.SitePlatform))
 	assert.Equal(t, []sentEmail{{"verify", "new@example.com", "111222"}}, rig.mailer.sent)
 
-	rig.mailer.err = errors.New("mail server down")
-	assert.ErrorIs(t, rig.service.SendVerificationEmail(context.Background(), pending.ID), auth.ErrEmailNotSent)
+	rig.mailer.err = errors.New("xenia down")
+	assert.ErrorIs(t, rig.service.SendVerificationEmail(context.Background(), pending.ID, ports.SitePlatform), auth.ErrEmailNotSent)
 
 	limited := newCodeRig(6)
 	limited.users.On("GetByID", mock.Anything, pending.ID).Return(pending, nil)
-	assert.ErrorIs(t, limited.service.SendVerificationEmail(context.Background(), pending.ID), auth.ErrTooManyAttempts)
+	assert.ErrorIs(t, limited.service.SendVerificationEmail(context.Background(), pending.ID, ports.SitePlatform), auth.ErrTooManyAttempts)
 }
 
 func TestVerifyEmailStopsGuessing(t *testing.T) {
 	rig := newCodeRig(11)
 	pending := &user.User{ID: uuid.New(), Email: "new@example.com"}
 	rig.users.On("GetByID", mock.Anything, pending.ID).Return(pending, nil)
-	assert.ErrorIs(t, rig.service.VerifyEmail(context.Background(), pending.ID, "000000"), auth.ErrTooManyAttempts)
+	assert.ErrorIs(t, rig.service.VerifyEmail(context.Background(), pending.ID, "000000", ports.SitePlatform), auth.ErrTooManyAttempts)
+}
+
+func TestVerifyEmailSendsTheWelcome(t *testing.T) {
+	rig := newCodeRig(1)
+	pending := &user.User{ID: uuid.New(), Email: "new@example.com"}
+	rig.users.On("GetByID", mock.Anything, pending.ID).Return(pending, nil)
+	rig.otp.On("ValidateEmailOTP", mock.Anything, pending.ID, "111222").Return(true, nil)
+	rig.users.On("Update", mock.Anything, mock.AnythingOfType("*user.User")).Return(nil)
+
+	require.NoError(t, rig.service.VerifyEmail(context.Background(), pending.ID, "111222", ports.SitePlatform))
+	assert.True(t, pending.IsVerified)
+	assert.Equal(t, []sentEmail{{"welcome", "new@example.com", ""}}, rig.mailer.sent)
+}
+
+// The site a request names reaches the mailer, so learners get Tantilium
+// Learning's emails.
+func TestEmailsKeepTheSite(t *testing.T) {
+	rig := newCodeRig(1)
+	pending := &user.User{ID: uuid.New(), Email: "new@example.com"}
+	rig.users.On("GetByID", mock.Anything, pending.ID).Return(pending, nil)
+	rig.users.On("GetByEmail", mock.Anything, "new@example.com").Return(pending, nil)
+	rig.otp.On("GenerateEmailOTP", mock.Anything, pending.ID).Return("111222", nil)
+	rig.otp.On("ValidateEmailOTP", mock.Anything, pending.ID, "111222").Return(true, nil)
+	rig.users.On("Update", mock.Anything, mock.AnythingOfType("*user.User")).Return(nil)
+
+	require.NoError(t, rig.service.SendVerificationEmail(context.Background(), pending.ID, ports.SiteLearning))
+	require.NoError(t, rig.service.VerifyEmail(context.Background(), pending.ID, "111222", ports.SiteLearning))
+	require.NoError(t, rig.service.ForgotPassword(context.Background(), "new@example.com", ports.SiteLearning))
+	assert.Equal(t, []ports.Site{ports.SiteLearning, ports.SiteLearning, ports.SiteLearning}, rig.mailer.sites)
 }

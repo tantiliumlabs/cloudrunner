@@ -8,13 +8,16 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o terraform-runner ./cmd/runner
 
 # Pinned exact versions throughout, matching this platform's convention of
-# never floating on `:latest` for anything it deploys. Terraform pinned to
-# 1.7.5, satisfying every existing environment's own
-# `required_version = ">= 1.5.0"` constraint (infrastructure/terraform/
-# environments/*/main.tf) without floating ahead of what's been tested.
+# never floating on `:latest` for anything it deploys.
+# - Terraform 1.17.3 satisfies every environment's `required_version`
+#   (">= 1.5.0", and ">= 1.10.0" where backend.tf uses use_lockfile).
+# - kubectl 1.32.13 is the newest within the supported skew of the 1.31
+#   cluster.
+# Both are built with a current Go; the old 1.7.5 / 1.29.4 binaries carried
+# CRITICAL Go and library CVEs that fail the platform pipeline's scan.
 FROM debian:bookworm-slim
-ARG TERRAFORM_VERSION=1.7.5
-ARG KUBECTL_VERSION=1.29.4
+ARG TERRAFORM_VERSION=1.17.3
+ARG KUBECTL_VERSION=1.32.13
 ARG AWSCLI_VERSION=2.15.53
 ARG TARGETARCH
 

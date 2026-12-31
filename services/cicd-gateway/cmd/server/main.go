@@ -24,10 +24,12 @@ import (
 	"github.com/uptrace/bun/driver/pgdriver"
 
 	"github.com/tantiliumlabs/cloudrunner/services/cicd-gateway/internal/adapters/buildservice"
+	"github.com/tantiliumlabs/cloudrunner/services/cicd-gateway/internal/adapters/githubapp"
 	httpHandler "github.com/tantiliumlabs/cloudrunner/services/cicd-gateway/internal/adapters/http/handler"
 	"github.com/tantiliumlabs/cloudrunner/services/cicd-gateway/internal/adapters/http/httpmetrics"
 	"github.com/tantiliumlabs/cloudrunner/services/cicd-gateway/internal/adapters/messaging/rabbitmq"
 	"github.com/tantiliumlabs/cloudrunner/services/cicd-gateway/internal/adapters/repository/postgres"
+	"github.com/tantiliumlabs/cloudrunner/services/cicd-gateway/internal/adapters/slack"
 	"github.com/tantiliumlabs/cloudrunner/services/cicd-gateway/internal/core/ports"
 	"github.com/tantiliumlabs/cloudrunner/services/cicd-gateway/internal/core/services"
 )
@@ -114,8 +116,41 @@ func main() {
 	}
 
 	pipelineSvc := services.NewPipelineService(repo, publisher, secrets)
+	// The platform GitHub App: pull request files for PR checks, and
+	// commit statuses for platform runs. Optional; without it PR checks
+	// run every opted-in pipeline and nothing is reported to GitHub.
+	if appID := strings.TrimSpace(os.Getenv("PLATFORM_GITHUB_APP_ID")); appID != "" {
+		apiURL := getenvDefault("GITHUB_API_URL", "https://api.github.com")
+		// A bad key disables the feature rather than the service: tenant
+		// pipelines don't depend on it.
+		if app, err := githubapp.New(appID, os.Getenv("PLATFORM_GITHUB_APP_PRIVATE_KEY"), apiURL); err != nil {
+			slog.Error("platform GitHub App disabled", "app_id", appID, "error", err)
+		} else {
+			// PLATFORM_CI_RUN_URL: run page linked from GitHub, with {run_id}.
+			pipelineSvc.WithGitHost(app, os.Getenv("PLATFORM_CI_RUN_URL"))
+			// Platform pipelines whose environments name no gitops
+			// repository (public repositories' pipelines.yaml) deploy here.
+			pipelineSvc.WithDefaultGitopsRepository(os.Getenv("PLATFORM_GITOPS_REPOSITORY"))
+			slog.Info("platform GitHub App enabled", "app_id", appID)
+		}
+	}
+	// Platform run status changes go to a Slack channel. Optional; a bad
+	// URL disables the messages rather than the service.
+	if hook := strings.TrimSpace(os.Getenv("PLATFORM_CI_SLACK_WEBHOOK_URL")); hook != "" {
+		// PLATFORM_CI_PAGE_URL: the Platform CI/CD page linked from messages.
+		if n, err := slack.New(hook, strings.TrimSpace(os.Getenv("PLATFORM_CI_PAGE_URL"))); err != nil {
+			slog.Error("slack run notices disabled", "error", err)
+		} else {
+			pipelineSvc.WithNotifier(n)
+			go n.Run(ctx)
+			slog.Info("slack run notices enabled")
+		}
+	}
 	runSvc := services.NewRunService(pipelineSvc, repo, executor)
-	webhookSvc := services.NewWebhookService(githubSecret, gitlabToken, pipelineSvc, runSvc, repo)
+	// PLATFORM_WEBHOOK_SECRET: the platform GitHub App's webhook secret,
+	// shared by the platform tenant's per-service pipelines.
+	webhookSvc := services.NewWebhookService(githubSecret, gitlabToken, pipelineSvc, runSvc, repo).
+		WithPlatformSecret(strings.TrimSpace(os.Getenv("PLATFORM_WEBHOOK_SECRET")))
 	go runSvc.RunExpiryLoop(ctx, 5*time.Minute)
 
 	router := chi.NewRouter()
@@ -160,6 +195,13 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		slog.Error("shutdown error", "error", err)
 	}
+}
+
+func getenvDefault(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
 }
 
 func envPort(key string, fallback int) int {

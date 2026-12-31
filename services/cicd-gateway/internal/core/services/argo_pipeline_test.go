@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sort"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 // memRepo is an in-memory ports.PipelineRepository with the same tenant
 // scoping rules as the Postgres one.
 type memRepo struct {
+	mu        sync.Mutex // the commit status poster reads concurrently
 	pipelines map[string]*domain.Pipeline
 	runs      map[string]*domain.PipelineRun
 	approvals []domain.StageApproval
@@ -31,15 +34,24 @@ func newMemRepo() *memRepo {
 func (m *memRepo) id(prefix string) string { m.nextID++; return fmt.Sprintf("%s-%d", prefix, m.nextID) }
 
 func (m *memRepo) CreatePipeline(ctx context.Context, p *domain.Pipeline) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	p.ID = m.id("pipe")
 	m.pipelines[p.ID] = p
 	return nil
 }
 func (m *memRepo) UpdatePipeline(ctx context.Context, p *domain.Pipeline) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.pipelines[p.ID] = p
 	return nil
 }
 func (m *memRepo) GetPipeline(ctx context.Context, tenantID, id string) (*domain.Pipeline, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.getPipeline(tenantID, id)
+}
+func (m *memRepo) getPipeline(tenantID, id string) (*domain.Pipeline, error) {
 	p, ok := m.pipelines[id]
 	if !ok || (tenantID != "" && p.TenantID != tenantID) {
 		return nil, errors.New("not found")
@@ -47,9 +59,13 @@ func (m *memRepo) GetPipeline(ctx context.Context, tenantID, id string) (*domain
 	return p, nil
 }
 func (m *memRepo) GetPipelineUnscoped(ctx context.Context, id string) (*domain.Pipeline, error) {
-	return m.GetPipeline(ctx, "", id)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.getPipeline("", id)
 }
 func (m *memRepo) FindPipelineByRepository(ctx context.Context, repository string) (*domain.Pipeline, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	for _, p := range m.pipelines {
 		if p.Engine != domain.EngineArgo && p.Repository == domain.NormalizeRepository(repository) {
 			return p, nil
@@ -58,6 +74,8 @@ func (m *memRepo) FindPipelineByRepository(ctx context.Context, repository strin
 	return nil, nil
 }
 func (m *memRepo) ListPipelinesByRepository(ctx context.Context, repository string) ([]*domain.Pipeline, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	var out []*domain.Pipeline
 	for _, p := range m.pipelines {
 		if p.Repository == domain.NormalizeRepository(repository) {
@@ -67,19 +85,34 @@ func (m *memRepo) ListPipelinesByRepository(ctx context.Context, repository stri
 	return out, nil
 }
 func (m *memRepo) ListPipelines(ctx context.Context, tenantID, clusterID string, page, limit int) ([]*domain.Pipeline, error) {
-	return nil, nil
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*domain.Pipeline
+	for _, p := range m.pipelines {
+		if tenantID == "" || p.TenantID == tenantID {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
 }
 func (m *memRepo) DeletePipeline(ctx context.Context, tenantID, id string) error { return nil }
 func (m *memRepo) ReplaceEnvironments(ctx context.Context, pipelineID string, envs []domain.PipelineEnvironment) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.pipelines[pipelineID].Environments = envs
 	return nil
 }
 func (m *memRepo) CreateRun(ctx context.Context, r *domain.PipelineRun) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	r.ID = m.id("run")
 	m.runs[r.ID] = r
 	return nil
 }
 func (m *memRepo) GetRun(ctx context.Context, id string) (*domain.PipelineRun, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	r, ok := m.runs[id]
 	if !ok {
 		return nil, errors.New("not found")
@@ -88,12 +121,55 @@ func (m *memRepo) GetRun(ctx context.Context, id string) (*domain.PipelineRun, e
 	return &cp, nil
 }
 func (m *memRepo) FindRunByCommit(ctx context.Context, pipelineID, commit string) (*domain.PipelineRun, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.runs {
+		if r.PipelineID == pipelineID && r.Commit == commit {
+			cp := *r
+			return &cp, nil
+		}
+	}
 	return nil, nil
+}
+func (m *memRepo) ListRunsByCommit(ctx context.Context, tenantID, repository, commit string) ([]*domain.PipelineRun, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*domain.PipelineRun
+	for _, r := range m.runs {
+		p := m.pipelines[r.PipelineID]
+		if p != nil && p.TenantID == tenantID && p.Repository == repository && r.Commit == commit {
+			cp := *r
+			out = append(out, &cp)
+		}
+	}
+	return out, nil
 }
 func (m *memRepo) ListRunsByPipeline(ctx context.Context, pipelineID string, limit int) ([]*domain.PipelineRun, error) {
 	return nil, nil
 }
+func (m *memRepo) LatestRuns(ctx context.Context, pipelineIDs []string) ([]*domain.PipelineRun, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	want := map[string]bool{}
+	for _, id := range pipelineIDs {
+		want[id] = true
+	}
+	latest := map[string]*domain.PipelineRun{}
+	for _, r := range m.runs {
+		if want[r.PipelineID] && (latest[r.PipelineID] == nil || r.StartedAt.After(latest[r.PipelineID].StartedAt)) {
+			cp := *r
+			latest[r.PipelineID] = &cp
+		}
+	}
+	out := make([]*domain.PipelineRun, 0, len(latest))
+	for _, r := range latest {
+		out = append(out, r)
+	}
+	return out, nil
+}
 func (m *memRepo) UpdateRun(ctx context.Context, id string, u domain.RunUpdate) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	r := m.runs[id]
 	if u.Status != "" {
 		r.Status = u.Status
@@ -111,10 +187,14 @@ func (m *memRepo) UpdateRun(ctx context.Context, id string, u domain.RunUpdate) 
 	return nil
 }
 func (m *memRepo) CreateApproval(ctx context.Context, a *domain.StageApproval) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.approvals = append(m.approvals, *a)
 	return nil
 }
 func (m *memRepo) ListPendingApprovals(ctx context.Context) ([]ports.PendingApproval, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	var out []ports.PendingApproval
 	for _, r := range m.runs {
 		for _, st := range r.Stages {
@@ -235,7 +315,7 @@ func TestGitHubWebhook_ArgoPipeline_MatchedOnlyByItsOwnSecret(t *testing.T) {
 	b := f.argoPipeline(t, "tenant-b", "acme/web")
 
 	body := pushBody("acme/web", "main", "abc123")
-	if err := f.webhooks.HandleGitHub(ctx, sign(b.WebhookSecret, body), "application/json", body); err != nil {
+	if err := f.webhooks.HandleGitHub(ctx, "push", sign(b.WebhookSecret, body), "application/json", body); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.exec.started) != 1 {
@@ -253,7 +333,7 @@ func TestGitHubWebhook_ArgoPipeline_ForgedSignatureStartsNothing(t *testing.T) {
 	f.argoPipeline(t, "tenant-a", "acme/web")
 
 	body := pushBody("acme/web", "main", "abc123")
-	_ = f.webhooks.HandleGitHub(context.Background(), sign("guessed-secret", body), "application/json", body)
+	_ = f.webhooks.HandleGitHub(context.Background(), "push", sign("guessed-secret", body), "application/json", body)
 	if len(f.exec.started) != 0 || len(f.repo.runs) != 0 {
 		t.Fatal("a delivery signed with the wrong secret must not create or start a run")
 	}
@@ -264,7 +344,7 @@ func TestGitHubWebhook_ArgoPipeline_OtherBranchIgnored(t *testing.T) {
 	c := f.argoPipeline(t, "tenant-a", "acme/web")
 
 	body := pushBody("acme/web", "feature-x", "abc123")
-	if err := f.webhooks.HandleGitHub(context.Background(), sign(c.WebhookSecret, body), "application/json", body); err != nil {
+	if err := f.webhooks.HandleGitHub(context.Background(), "push", sign(c.WebhookSecret, body), "application/json", body); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.repo.runs) != 0 {

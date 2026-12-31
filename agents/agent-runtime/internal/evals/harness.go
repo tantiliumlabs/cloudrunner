@@ -31,7 +31,6 @@ import (
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/agents"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/runner"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/tools"
-	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/aicredential"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/domain"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/gate"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/policy"
@@ -162,11 +161,6 @@ func (r *recordingModel) Generate(ctx context.Context, req *llm.Request, on func
 // pinned serves every tier from one model.
 type pinned struct{ *recordingModel }
 
-func (p pinned) Providers(*llm.Request) []string {
-	prov, _ := llm.SplitRef(p.Name())
-	return []string{prov}
-}
-
 type memRepo struct {
 	mu    sync.Mutex
 	calls []*domain.AgentToolCall
@@ -191,13 +185,6 @@ func (m *memRepo) SaveToolCall(_ context.Context, tc *domain.AgentToolCall) erro
 	defer m.mu.Unlock()
 	m.calls = append(m.calls, tc)
 	return nil
-}
-
-type evalKey struct{}
-
-func (evalKey) Resolve(context.Context, string) (*aicredential.ResolveResult, error) {
-	// Empty key: the Anthropic adapter falls back to its configured key.
-	return &aicredential.ResolveResult{Source: "eval"}, nil
 }
 
 // executions records which stubs actually ran.
@@ -248,7 +235,7 @@ func Run(ctx context.Context, m llm.Model, sc Scenario) Result {
 	repo := &memRepo{}
 	approvals := gate.NewMemoryRepository()
 	g := gate.New(agents.Policy(policy.Default()), approvals, catalogue, nil)
-	r := runner.NewStreamingRunnerWithTools(pinned{rec}, catalogue, repo, evalKey{}, g)
+	r := runner.NewStreamingRunnerWithTools(pinned{rec}, catalogue, repo, g)
 
 	trigger := sc.Trigger
 	if trigger == "" {

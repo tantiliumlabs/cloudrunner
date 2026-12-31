@@ -5,45 +5,37 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/tantiliumlabs/cloudrunner/agents/app-advisor-srv/internal/adapters/aicredential"
+	"github.com/google/uuid"
 	"github.com/tantiliumlabs/cloudrunner/agents/app-advisor-srv/internal/core/domain"
 	"github.com/tantiliumlabs/cloudrunner/agents/app-advisor-srv/internal/llm"
 )
 
 // ClaudeAdvisor does domain classification, advice generation and chat
-// through the model gateway: LLM_TIER_FAST picks the classification model and
-// LLM_TIER_STANDARD the rest (Claude by default; any provider by config).
+// through llm-gateway: the fast alias for classification, standard for the
+// rest.
 type ClaudeAdvisor struct {
 	gateway llm.Model
-	aiCred  *aicredential.Client
+	// tenant is this instance's tenant, sent with each call so the gateway
+	// uses and bills that tenant's key. Empty for the platform's instance.
+	tenant string
 }
 
-func NewClaudeAdvisor(gateway llm.Model, aiCred *aicredential.Client) *ClaudeAdvisor {
-	return &ClaudeAdvisor{gateway: gateway, aiCred: aiCred}
+// NewClaudeAdvisor builds the advisor. A tenantID that is not a UUID (the
+// shared instance's "default") means platform work.
+func NewClaudeAdvisor(gateway llm.Model, tenantID string) *ClaudeAdvisor {
+	if _, err := uuid.Parse(tenantID); err != nil {
+		tenantID = ""
+	}
+	return &ClaudeAdvisor{gateway: gateway, tenant: tenantID}
 }
 
 // call makes one model call and returns its text, streaming text to onText
-// when set. The Anthropic key is resolved per call -- one chokepoint shared
-// by all four call sites below -- and only when the tier can reach Anthropic.
+// when set.
 func (a *ClaudeAdvisor) call(ctx context.Context, tier llm.Tier, system string, msgs []llm.Message, maxTokens int64, onText func(string)) (string, error) {
-	req := &llm.Request{Tier: tier, System: system, Messages: msgs, MaxTokens: maxTokens}
-	if p, ok := a.gateway.(interface{ Providers(*llm.Request) []string }); !ok || slices.Contains(p.Providers(req), "anthropic") {
-		resolved, err := a.aiCred.Resolve(ctx)
-		if err != nil {
-			return "", fmt.Errorf("resolve ai credential: %w", err)
-		}
-		if resolved.NotConfigured {
-			return "", fmt.Errorf("no Anthropic API key is configured -- ask your platform admin to set one, or configure your own in AI Settings")
-		}
-		if resolved.QuotaExceeded {
-			return "", fmt.Errorf("AI usage quota exceeded -- contact your platform admin")
-		}
-		req.Keys = map[string]string{"anthropic": resolved.APIKey}
-	}
+	req := &llm.Request{Tier: tier, System: system, Messages: msgs, MaxTokens: maxTokens, Tenant: a.tenant}
 	var onEvent func(llm.Event)
 	if onText != nil {
 		onEvent = func(e llm.Event) {

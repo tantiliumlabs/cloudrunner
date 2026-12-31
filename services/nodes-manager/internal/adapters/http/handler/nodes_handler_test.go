@@ -200,6 +200,11 @@ func TestPlimsollMayOnlyUseCapacity(t *testing.T) {
 		{"GET", "/api/v1/capacity/clusters/c1/headroom", "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime", "service", 403},
 		{"PUT", "/api/v1/capacity/clusters/c1/headroom/nodegroup/x", "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime", "service", 403},
 		{"PUT", "/api/v1/capacity/clusters/c1/headroom/nodegroup/x", "u1", "customer", 403},
+		{"PUT", "/api/v1/capacity/clusters/c1/holds/nodegroup/x", "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime", "service", 403},
+		{"DELETE", "/api/v1/capacity/clusters/c1/holds/nodegroup/x", "plimsoll", "service", 200},
+		{"POST", "/api/v1/capacity/clusters/c1/nodegroups/x/remove-node", "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime", "service", 403},
+		{"POST", "/api/v1/capacity/clusters/c1/nodegroups/x/remove-node", "u1", "customer", 403},
+		{"GET", "/api/v1/capacity/drains/nope", "plimsoll", "service", 404},
 		{"GET", snap, "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime", "service", 403},
 		{"GET", snap, "plimsoll", "customer", 403}, // a person can't claim its name
 		{"GET", "/api/v1/clusters/c1/nodes", "plimsoll", "service", 403},

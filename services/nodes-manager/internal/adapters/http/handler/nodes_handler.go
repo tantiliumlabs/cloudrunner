@@ -34,6 +34,8 @@ type NodeManagement struct {
 	Actions  port.ActionLog // may be nil
 	// Autopilot repairs and relieves nodes on its own; nil when off.
 	Autopilot *usecase.Autopilot
+	// Prices puts list prices on capacity snapshots; nil when off.
+	Prices *usecase.Prices
 	// HostClusterTag is the name the host cluster's node groups are tagged
 	// with (k8s.io/cluster-autoscaler/<name>), when it differs from the
 	// cluster's registered name.
@@ -138,7 +140,11 @@ func (h *Handler) scope(c *clusters.Cluster) port.ClusterScope {
 	if c.IsHost && h.nm.HostClusterTag != "" {
 		name = h.nm.HostClusterTag
 	}
-	return port.ClusterScope{ClusterID: c.ID, ClusterName: name, Provider: c.Provider, Region: c.Region}
+	s := port.ClusterScope{ClusterID: c.ID, ClusterName: name, Provider: c.Provider, Region: c.Region}
+	if c.Config != nil && !c.IsHost {
+		s.APIServer = c.Config.Host
+	}
+	return s
 }
 
 func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request) {
@@ -349,18 +355,7 @@ func (h *Handler) startDrain(w http.ResponseWriter, r *http.Request) {
 		Actor: actor(r),
 	})
 	if err != nil {
-		var refused *usecase.RefusedError
-		var busy *usecase.InProgressError
-		switch {
-		case errors.As(err, &refused):
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error(), "refusals": refused.Reasons})
-		case errors.As(err, &busy):
-			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "drain": busy.Drain})
-		case errors.Is(err, usecase.ErrRateLimited):
-			h.jsonError(w, err.Error(), http.StatusTooManyRequests)
-		default:
-			h.nodeError(w, err, "drain failed to start")
-		}
+		h.drainError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, d)
@@ -553,3 +548,19 @@ func decodeOptional(w http.ResponseWriter, r *http.Request, v any, h *Handler) b
 	return true
 }
 
+
+// drainError answers a drain that could not start.
+func (h *Handler) drainError(w http.ResponseWriter, err error) {
+	var refused *usecase.RefusedError
+	var busy *usecase.InProgressError
+	switch {
+	case errors.As(err, &refused):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error(), "refusals": refused.Reasons})
+	case errors.As(err, &busy):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "drain": busy.Drain})
+	case errors.Is(err, usecase.ErrRateLimited):
+		h.jsonError(w, err.Error(), http.StatusTooManyRequests)
+	default:
+		h.nodeError(w, err, "drain failed to start")
+	}
+}

@@ -1,0 +1,233 @@
+# Plimsoll's settings, read from its own namespace on the management
+# cluster. clusterRef is a cluster id as nodes-manager lists it ("host" for
+# the cluster both run in). Quantities use Kubernetes notation (500m, 2Gi).
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: capacityagentconfigs.capacity.kubeopera.io
+spec:
+  group: capacity.kubeopera.io
+  scope: Namespaced
+  names: {kind: CapacityAgentConfig, plural: capacityagentconfigs, singular: capacityagentconfig}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Paused, type: boolean, jsonPath: .spec.paused}
+        - {name: Default mode, type: string, jsonPath: .spec.defaultMode}
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: Settings for every cluster. Only the one named "default" is read.
+          x-kubernetes-validations:
+            - {rule: "self.metadata.name == 'default'", message: "name it default"}
+          properties:
+            spec:
+              type: object
+              properties:
+                paused:
+                  type: boolean
+                  description: Kill switch. Stops every action at once.
+                defaultMode:
+                  type: string
+                  enum: [Observe, ExpandOnly, Auto]
+                  default: Observe
+                excludeClusters:
+                  type: array
+                  description: Cluster ids Plimsoll never reads.
+                  items: {type: string}
+                freeze:
+                  type: array
+                  description: Windows in which no cluster's capacity is changed.
+                  items:
+                    type: object
+                    required: [start, end]
+                    x-kubernetes-validations:
+                      - {rule: "self.end > self.start", message: "end must be after start"}
+                    properties:
+                      start: {type: string, format: date-time}
+                      end: {type: string, format: date-time}
+                      reason: {type: string, maxLength: 256}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: capacitypolicies.capacity.kubeopera.io
+spec:
+  group: capacity.kubeopera.io
+  scope: Namespaced
+  names: {kind: CapacityPolicy, plural: capacitypolicies, singular: capacitypolicy}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Cluster, type: string, jsonPath: .spec.clusterRef}
+        - {name: Mode, type: string, jsonPath: .spec.mode}
+        - {name: Tenant opt-in, type: boolean, jsonPath: .spec.tenantOptIn}
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: One cluster's mode and limits.
+          properties:
+            spec:
+              type: object
+              required: [clusterRef]
+              properties:
+                clusterRef: {type: string, minLength: 1}
+                mode:
+                  type: string
+                  enum: [Observe, ExpandOnly, Auto]
+                tenantOptIn:
+                  type: boolean
+                  description: The cluster's tenant agreed to more than Observe. A tenant's cluster stays in Observe without it.
+                maxNodes:
+                  type: integer
+                  minimum: 0
+                  description: The most nodes a pool may reach through Plimsoll; 0 for no limit.
+                maxNodesPerHour:
+                  type: integer
+                  minimum: 0
+                  description: The most nodes Plimsoll adds to one pool in an hour; 0 for the default of 10.
+                maxHourlyCost:
+                  type: number
+                  minimum: 0
+                  description: The most the cluster's nodes may cost an hour once Plimsoll has added to them, in USD; 0 for no limit. Prices are cloud list prices from nodes-manager, or a pool's nodeHourlyCost; a pool with nodes but no price means Plimsoll adds nothing. It doesn't stop an autoscaler buying nodes for real pods.
+                freeze:
+                  type: array
+                  description: Windows in which this cluster's capacity is not changed.
+                  items:
+                    type: object
+                    required: [start, end]
+                    x-kubernetes-validations:
+                      - {rule: "self.end > self.start", message: "end must be after start"}
+                    properties:
+                      start: {type: string, format: date-time}
+                      end: {type: string, format: date-time}
+                      reason: {type: string, maxLength: 256}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: headroompools.capacity.kubeopera.io
+spec:
+  group: capacity.kubeopera.io
+  scope: Namespaced
+  names: {kind: HeadroomPool, plural: headroompools, singular: headroompool}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Cluster, type: string, jsonPath: .spec.clusterRef}
+        - {name: Pool, type: string, jsonPath: .spec.pool}
+        - {name: Floor CPU, type: string, jsonPath: .spec.floor.cpu}
+        - {name: Floor memory, type: string, jsonPath: .spec.floor.memory}
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: "One pool's spare capacity: max(floor, p99 - p50 + burst), capped at max."
+          properties:
+            spec:
+              type: object
+              required: [clusterRef, pool]
+              properties:
+                clusterRef: {type: string, minLength: 1}
+                pool: {type: string, minLength: 1}
+                floor:
+                  type: object
+                  properties:
+                    cpu: {type: string, pattern: '^[0-9.]+m?$'}
+                    memory: {type: string, pattern: '^[0-9.]+([EPTGMk]|[EPTGMK]i|[eE][0-9]+)?$'}
+                burst:
+                  type: object
+                  properties:
+                    cpu: {type: string, pattern: '^[0-9.]+m?$'}
+                    memory: {type: string, pattern: '^[0-9.]+([EPTGMk]|[EPTGMK]i|[eE][0-9]+)?$'}
+                max:
+                  type: object
+                  properties:
+                    cpu: {type: string, pattern: '^[0-9.]+m?$'}
+                    memory: {type: string, pattern: '^[0-9.]+([EPTGMk]|[EPTGMK]i|[eE][0-9]+)?$'}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: nodepoolprofiles.capacity.kubeopera.io
+spec:
+  group: capacity.kubeopera.io
+  scope: Namespaced
+  names: {kind: NodePoolProfile, plural: nodepoolprofiles, singular: nodepoolprofile}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Cluster, type: string, jsonPath: .spec.clusterRef}
+        - {name: Pool, type: string, jsonPath: .spec.pool}
+        - {name: Boot seconds, type: integer, jsonPath: .spec.bootSeconds}
+        - {name: Min nodes, type: integer, jsonPath: .spec.minNodes}
+        - {name: Node hourly cost, type: number, jsonPath: .spec.nodeHourlyCost}
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: What a pool's snapshot can't tell.
+          properties:
+            spec:
+              type: object
+              required: [clusterRef, pool]
+              properties:
+                clusterRef: {type: string, minLength: 1}
+                pool: {type: string, minLength: 1}
+                bootSeconds:
+                  type: integer
+                  minimum: 0
+                  description: Seconds to a Ready node, used instead of the measured ones.
+                minNodes:
+                  type: integer
+                  minimum: 0
+                  description: Plimsoll never shrinks the pool below this many nodes.
+                nodeHourlyCost:
+                  type: number
+                  minimum: 0
+                  description: What one of the pool's nodes costs an hour in USD, for the cluster's maxHourlyCost. Overrides the list price nodes-manager gives; leave unset to use that.
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: demandevents.capacity.kubeopera.io
+spec:
+  group: capacity.kubeopera.io
+  scope: Namespaced
+  names: {kind: DemandEvent, plural: demandevents, singular: demandevent}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - {name: Cluster, type: string, jsonPath: .spec.clusterRef}
+        - {name: Pool, type: string, jsonPath: .spec.pool}
+        - {name: Start, type: date, jsonPath: .spec.start}
+        - {name: End, type: date, jsonPath: .spec.end}
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: Demand known in advance, such as a launch or a batch. Its nodes are asked for one lead time before it starts.
+          properties:
+            spec:
+              type: object
+              required: [clusterRef, pool, start, end, extra]
+              x-kubernetes-validations:
+                - {rule: "self.end > self.start", message: "end must be after start"}
+              properties:
+                clusterRef: {type: string, minLength: 1}
+                pool: {type: string, minLength: 1}
+                start: {type: string, format: date-time}
+                end: {type: string, format: date-time}
+                extra:
+                  type: object
+                  properties:
+                    cpu: {type: string, pattern: '^[0-9.]+m?$'}
+                    memory: {type: string, pattern: '^[0-9.]+([EPTGMk]|[EPTGMK]i|[eE][0-9]+)?$'}

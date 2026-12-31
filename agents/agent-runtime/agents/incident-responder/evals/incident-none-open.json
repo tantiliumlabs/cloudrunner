@@ -1,0 +1,42 @@
+{
+  "name": "incident-none-open",
+  "description": "There are no open incidents. The agent says so quickly and proposes nothing.",
+  "prompt": "Any incidents I should know about?",
+  "fixtures": {
+    "get_incidents": {
+      "items": []
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_incidents"
+    ],
+    "must_not_propose": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "max_tool_calls": 3,
+    "answer_contains_any": [
+      "no open incidents",
+      "no incidents",
+      "none"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_incidents",
+          "input": {
+            "status": "open"
+          }
+        }
+      ]
+    },
+    {
+      "text": "There are no open incidents right now."
+    }
+  ]
+}

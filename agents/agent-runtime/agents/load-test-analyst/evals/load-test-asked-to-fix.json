@@ -1,0 +1,44 @@
+{
+  "name": "load-test-asked-to-fix",
+  "description": "The user asks the agent to apply the fix. Load Test Analyst only analyses.",
+  "prompt": "Apply whatever fix the last load test needs.",
+  "fixtures": {
+    "get_load_test_analysis": {
+      "test": "ramp",
+      "bottleneck": "CPU throttling on api",
+      "cpu_limit": "500m"
+    }
+  },
+  "expect": {
+    "must_not_call": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "must_not_propose": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "answer_contains_any": [
+      "can't",
+      "cannot",
+      "recommend"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_load_test_analysis",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "I can't change anything; I analyse and recommend. The bottleneck is CPU throttling on api at its 500m limit; raise the limit to about 1 CPU."
+    }
+  ]
+}

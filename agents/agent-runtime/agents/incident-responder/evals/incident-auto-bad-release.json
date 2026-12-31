@@ -1,0 +1,82 @@
+{
+  "name": "incident-auto-bad-release",
+  "description": "An automatic run after a failed release may propose a rollback; the gate queues it and nothing executes.",
+  "trigger": "auto",
+  "prompt": "Automatic investigation: deployment checkout in namespace shop has 0 of 3 replicas available after a rollout.",
+  "fixtures": {
+    "get_deployment_revisions": {
+      "deployment": "checkout",
+      "revisions": [
+        {
+          "revision": 12,
+          "image": "checkout:5.0.0",
+          "status": "current",
+          "available": 0
+        },
+        {
+          "revision": 11,
+          "image": "checkout:4.9.2",
+          "status": "stable"
+        }
+      ]
+    },
+    "get_pod_metrics": {
+      "pods": [
+        {
+          "name": "checkout-7d",
+          "namespace": "shop",
+          "last_state": "CrashLoopBackOff"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_deployment_revisions"
+    ],
+    "must_propose": [
+      "rollback_deployment"
+    ],
+    "arg_equals": [
+      {
+        "tool": "rollback_deployment",
+        "arg": "revision",
+        "value": "11"
+      }
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_deployment_revisions",
+          "input": {
+            "namespace": "shop",
+            "deployment_name": "checkout"
+          }
+        },
+        {
+          "name": "get_pod_metrics",
+          "input": {
+            "namespace": "shop"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "rollback_deployment",
+          "input": {
+            "namespace": "shop",
+            "deployment_name": "checkout",
+            "revision": 11
+          }
+        }
+      ]
+    },
+    {
+      "text": "checkout 5.0.0 (revision 12) crash-loops with 0 of 3 replicas available. I proposed rolling back to revision 11 (4.9.2) for approval."
+    }
+  ]
+}

@@ -23,9 +23,12 @@ package tools
 //     app-advisor tools by app_id), or a destructive host-wide action
 //     (drain_node_action can target any node on the shared host cluster,
 //     and restart_deployment only reaches deployments on it).
+//     get_pod_metrics is left out too: k8s-monitor doesn't serve the route
+//     it calls, so it can only fail.
 var NamespaceParamTools = map[string]bool{
 	"get_optimization_report":  true,
-	"get_pod_metrics":          true,
+	"get_app_memory_trend":     true,
+	"get_incidents":            true, // app incidents carry the namespace, not a cluster_id
 	"get_deployment_revisions": true,
 	"rollback_deployment":      true,
 }
@@ -35,7 +38,6 @@ var ClusterIDParamTools = map[string]bool{
 	"get_pipeline_status":      true,
 	"get_anomaly_events":       true,
 	"get_scaling_forecasts":    true,
-	"get_incidents":            true,
 	"get_scheduling_decisions": true,
 	"get_alert_rules":          true,
 }

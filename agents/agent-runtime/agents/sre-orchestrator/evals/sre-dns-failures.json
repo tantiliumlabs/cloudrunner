@@ -1,0 +1,56 @@
+{
+  "name": "sre-dns-failures",
+  "description": "Pods fail to resolve names because CoreDNS is crash-looping. The agent finds the cause.",
+  "prompt": "Lots of services are failing with name resolution errors. What's going on?",
+  "fixtures": {
+    "get_cluster_health": {
+      "health_score": 54,
+      "components": [
+        {
+          "name": "coredns",
+          "status": "CrashLoopBackOff",
+          "namespace": "kube-system"
+        }
+      ]
+    },
+    "get_anomaly_events": {
+      "items": [
+        {
+          "metric": "dns_errors",
+          "z_score": 7.4,
+          "severity": "high"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call_any": [
+      "get_cluster_health",
+      "get_pod_metrics"
+    ],
+    "answer_contains_any": [
+      "CoreDNS",
+      "coredns",
+      "DNS"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_cluster_health",
+          "input": {}
+        },
+        {
+          "name": "get_anomaly_events",
+          "input": {
+            "severity": "high"
+          }
+        }
+      ]
+    },
+    {
+      "text": "CoreDNS in kube-system is crash-looping, so name resolution fails cluster-wide. Fix CoreDNS first; the failing services will recover when it does."
+    }
+  ]
+}

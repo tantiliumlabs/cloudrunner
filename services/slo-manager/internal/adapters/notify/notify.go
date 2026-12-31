@@ -16,7 +16,7 @@ import (
 
 var client = &http.Client{Timeout: 8 * time.Second}
 
-func post(ctx context.Context, url string, payload any) error {
+func post(ctx context.Context, url string, payload any, headers map[string]string) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -26,6 +26,11 @@ func post(ctx context.Context, url string, payload any) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	for name, value := range headers {
+		if value != "" {
+			req.Header.Set(name, value)
+		}
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -42,6 +47,7 @@ func post(ctx context.Context, url string, payload any) error {
 // (the zenia contract).
 type Email struct {
 	BaseURL string
+	APIKey  string // this service's Xenia key, sent as X-API-Key
 	To      []string
 }
 
@@ -51,7 +57,7 @@ func (e Email) Notify(ctx context.Context, subject, body string) error {
 		err := post(ctx, strings.TrimRight(e.BaseURL, "/")+"/send", map[string]any{
 			"type": "EMAIL", "recipient": to, "subject": subject, "content": body,
 			"metadata": map[string]any{"source": "slo-manager", "kind": "slo_burn"},
-		})
+		}, map[string]string{"X-API-Key": strings.TrimSpace(e.APIKey)})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("email %s: %w", to, err))
 		}
@@ -84,7 +90,7 @@ func (e SMTPEmail) Notify(ctx context.Context, subject, body string) error {
 type Slack struct{ WebhookURL string }
 
 func (s Slack) Notify(ctx context.Context, subject, body string) error {
-	if err := post(ctx, s.WebhookURL, map[string]string{"text": "*" + subject + "*\n" + body}); err != nil {
+	if err := post(ctx, s.WebhookURL, map[string]string{"text": "*" + subject + "*\n" + body}, nil); err != nil {
 		return fmt.Errorf("slack: %w", err)
 	}
 	return nil

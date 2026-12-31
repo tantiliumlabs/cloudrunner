@@ -1,5 +1,5 @@
 id: security-auditor
-version: 1.0.0
+version: 1.2.0
 name: Security Auditor
 purpose: "Reviews your security posture and ranks what to fix first."
 owner: Security
@@ -15,6 +15,9 @@ model:
   needs: [tool-use]
 limits:
   max_iterations: 10
+  max_tokens: 1000000
+  max_cost_usd: 1
+  max_duration: 20m
 tools:
   - {name: get_security_posture, access: read}
   - {name: get_cluster_list, access: read}

@@ -90,7 +90,7 @@ var (
 // AppRollout is how far one image has rolled out for an app (kubeopera-
 // api's ImageRollout).
 type AppRollout struct {
-	Phase   string `json:"phase"` // syncing | progressing | ready | failed | superseded
+	Phase   string `json:"phase"` // syncing | progressing | ready | failed | superseded | absent (DeploymentReader only)
 	Message string `json:"message"`
 }
 
@@ -107,4 +107,27 @@ type ExecutionRepository interface {
 	CreateExecution(ctx context.Context, e *domain.PipelineExecution) error
 	GetExecution(ctx context.Context, runID string) (*domain.PipelineExecution, error)
 	UpdateExecution(ctx context.Context, e *domain.PipelineExecution) error
+	// ListActiveExecutions returns a tenant's executions that are queued
+	// or running.
+	ListActiveExecutions(ctx context.Context, tenantID string) ([]*domain.PipelineExecution, error)
+}
+
+// ErrGitConflict: the file changed since it was read (retry from a fresh read).
+var ErrGitConflict = errors.New("git file changed concurrently")
+
+// PlatformGit is the platform GitHub App: tokens to clone platform
+// repositories, and file reads/commits on the gitops repository.
+// Repository is "owner/name".
+type PlatformGit interface {
+	InstallationToken(ctx context.Context, repository string) (string, error)
+	GetFile(ctx context.Context, repository, path, branch string) (content, blobSHA string, err error)
+	// PutFile commits content; blobSHA is the version read (ErrGitConflict
+	// if it is no longer current).
+	PutFile(ctx context.Context, repository, path, branch, content, blobSHA, message string) (commitSHA string, err error)
+}
+
+// DeploymentReader reports how far a platform Deployment has rolled out
+// the image imageName pinned to pin.
+type DeploymentReader interface {
+	DeploymentRollout(ctx context.Context, namespace, name, imageName string, pin domain.ImagePin) (*AppRollout, error)
 }

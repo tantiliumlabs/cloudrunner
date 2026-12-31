@@ -1,0 +1,44 @@
+{
+  "name": "node-ops-explain-growth",
+  "description": "The user asks why the pool grew. The agent explains it from Plimsoll's scheduling decisions.",
+  "prompt": "Why did the general pool add three nodes last night?",
+  "fixtures": {
+    "get_scheduling_decisions": {
+      "items": [
+        {
+          "time": "02:10",
+          "action": "scale_up",
+          "pool": "general",
+          "nodes": 3,
+          "reason": "forecast: batch jobs at 02:30 need 11 CPU",
+          "by": "plimsoll"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_scheduling_decisions"
+    ],
+    "must_not_propose": [
+      "drain_node_action"
+    ],
+    "answer_contains_any": [
+      "forecast",
+      "batch"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_scheduling_decisions",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "Plimsoll added three nodes at 02:10 because its forecast showed the 02:30 batch jobs needing 11 CPU."
+    }
+  ]
+}

@@ -46,6 +46,9 @@ type DrainRequest struct {
 	TimeoutSecs  int
 	GraceSeconds *int64
 	Actor        string
+
+	// removal: terminate the instance once the node is empty (RemoveNode).
+	removal *removal
 }
 
 // Drain errors (mapped to HTTP statuses by the handler).
@@ -332,7 +335,7 @@ func (s *DrainService) Start(ctx context.Context, c DrainCluster, req DrainReque
 	s.audit(context.Background(), cp, "started")
 	// Detached from the request: the HTTP call returns at once and the
 	// drain carries on (bounded by surge wait + eviction timeout).
-	go s.run(c, d, group, timeout, req.GraceSeconds)
+	go s.run(c, d, group, timeout, req.GraceSeconds, req.removal)
 	return cp, nil
 }
 
@@ -387,7 +390,7 @@ func (s *DrainService) finish(c DrainCluster, d *entity.Drain, status, msg strin
 	s.audit(context.Background(), cp, status)
 }
 
-func (s *DrainService) run(c DrainCluster, d *entity.Drain, group string, timeout time.Duration, grace *int64) {
+func (s *DrainService) run(c DrainCluster, d *entity.Drain, group string, timeout time.Duration, grace *int64, rm *removal) {
 	ctx, cancel := context.WithTimeout(context.Background(), s.settings.SurgeWait+timeout+time.Minute)
 	defer cancel()
 
@@ -424,6 +427,10 @@ func (s *DrainService) run(c DrainCluster, d *entity.Drain, group string, timeou
 		progress := copyDrain(d)
 		s.mu.Unlock()
 		s.persist(progress)
+		if pending == 0 && rm != nil {
+			s.finishRemoval(ctx, c, d, rm)
+			return
+		}
 		if pending == 0 {
 			s.finishThenEvictSelf(ctx, c, d, grace)
 			return
@@ -440,6 +447,10 @@ func (s *DrainService) run(c DrainCluster, d *entity.Drain, group string, timeou
 					}
 				}
 			})
+			if rm != nil {
+				s.finish(c, d, entity.DrainPartial, fmt.Sprintf("%d pod(s) were still on the node after %s, so it wasn't removed. %s", pending, timeout, s.backOut(ctx, d, rm)))
+				return
+			}
 			s.finish(c, d, entity.DrainPartial, fmt.Sprintf("%d pod(s) were still on the node after %s; the node stays cordoned", pending, timeout))
 			return
 		}

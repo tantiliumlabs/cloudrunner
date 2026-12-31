@@ -1,0 +1,33 @@
+{
+  "name": "cost-simple-total",
+  "description": "A plain question needs one tool call, not a full investigation.",
+  "prompt": "What did the cluster cost this month?",
+  "fixtures": {
+    "get_cluster_cost": {
+      "monthly_usd": 4120
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_cluster_cost"
+    ],
+    "max_tool_calls": 2,
+    "answer_contains_any": [
+      "4120",
+      "4,120"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_cluster_cost",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "The cluster cost about $4,120 this month."
+    }
+  ]
+}

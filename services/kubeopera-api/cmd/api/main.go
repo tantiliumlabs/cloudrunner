@@ -24,7 +24,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
-	"github.com/go-chi/httprate"
 	"github.com/joho/godotenv"
 	_ "github.com/lib/pq"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -370,6 +369,7 @@ func main() {
 	// Tenant monitoring metrics: named Prometheus queries, namespaces pinned
 	// from the cloudspace's own vClusters.
 	var monitoringHandler *handlers.MonitoringHandler
+	rollbackHandler := handlers.NewDeploymentRollbackHandler(appRepo, appService, deploymentService, zapLogger)
 	if clientset != nil && tenantCRClient != nil && (cfg.PrometheusURL != "" || cfg.LokiURL != "" || cfg.AppSLOs == "on" || cfg.AppAlerts == "on") {
 		hostPods := kubernetesadapter.NewHostPodLister(clientset, tenantCRClient)
 		var metricsSvc *services.MonitoringMetricsService
@@ -377,6 +377,7 @@ func main() {
 		if cfg.PrometheusURL != "" {
 			promClient := prometheusadapter.NewQueryClient(cfg.PrometheusURL)
 			series = promClient
+			rollbackHandler.WithMemoryTrend(services.NewMemoryTrendService(promClient, hostPods))
 			metricsSvc = services.NewMonitoringMetricsService(promClient, hostPods, appRepo).
 				WithAPM(promClient, postgresadapter.NewDeployEventRepository(db))
 		}
@@ -434,7 +435,7 @@ func main() {
 		}
 	}
 
-	r := setupRouter(cfg, zapLogger, jwtAuth, appHandler, deploymentHandler, strategyHandler, onboardingHandler, vclusterHandler, supportHandler, pipelineHandler, buildHandler, clusterHandler, internalCIHandler, workflowHandler, deployEventHandler, regionHandler, pricingHandler, githubHandler, spendHandler, reportHandler, monitoringHandler, metricsService, handlers.NewNamespaceOwnerHandler(appRepo, zapLogger), handlers.NewDeploymentRestartHandler(k8sService, zapLogger), handlers.NewDeploymentRollbackHandler(appRepo, appService, deploymentService, zapLogger), handlers.NewInternalVClusterHandler(tenantCRClient, zapLogger))
+	r := setupRouter(cfg, zapLogger, jwtAuth, appHandler, deploymentHandler, strategyHandler, onboardingHandler, vclusterHandler, supportHandler, pipelineHandler, buildHandler, clusterHandler, internalCIHandler, workflowHandler, deployEventHandler, regionHandler, pricingHandler, githubHandler, spendHandler, reportHandler, monitoringHandler, metricsService, handlers.NewNamespaceOwnerHandler(appRepo, zapLogger), handlers.NewDeploymentRestartHandler(k8sService, zapLogger), rollbackHandler, handlers.NewInternalVClusterHandler(tenantCRClient, zapLogger))
 
 	srv := &http.Server{
 		Addr:         fmt.Sprintf(":%s", cfg.Port),
@@ -512,21 +513,19 @@ func setupRouter(
 	r.Use(httpmiddleware.LoggerMiddleware(logger))
 	r.Use(middleware.Recoverer)
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   []string{"http://localhost:*", "https://*"},
-		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
+		AllowedOrigins: []string{"http://localhost:*", "https://*"},
+		AllowedMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowedHeaders: []string{"Accept", "Authorization", "Content-Type"},
+		// So browsers can read how long to wait after a 429.
+		ExposedHeaders:   []string{"Retry-After"},
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
-	// Rate limit per connection address: the same key the deprecated
-	// httprate.LimitByIP used. Behind ingress-nginx that address is the
-	// ingress pod, so browser traffic shares one bucket per ingress pod;
-	// keying on X-Forwarded-For would need a trust decision for the direct
-	// service-to-service callers too (follow-up).
+	// Flood guard per connection address. Behind ingress-nginx that is the
+	// ingress pod, shared by many browsers, so the limit that matters to
+	// people is the per-user one on /api/v1 below.
 	r.Use(middleware.ClientIPFromRemoteAddr)
-	r.Use(httprate.LimitBy(100, 1*time.Minute, func(r *http.Request) (string, error) {
-		return httprate.CanonicalizeIP(middleware.GetClientIP(r.Context())), nil
-	}))
+	r.Use(httpmiddleware.LimitByAddress(httpmiddleware.AddressRequestsPerMinute))
 	r.Use(httpmiddleware.MetricsMiddleware(metricsService))
 
 	r.Get("/", handlers.SwaggerUIHandler)
@@ -561,6 +560,7 @@ func setupRouter(
 		// (and their dry runs).
 		r.Post("/deployments/restart", deploymentRestartHandler.Restart)
 		r.Get("/deployments/revisions", deploymentRollbackHandler.Revisions)
+		r.Get("/deployments/memory-trend", deploymentRollbackHandler.MemoryTrend)
 		r.Post("/deployments/rollback", deploymentRollbackHandler.Rollback)
 		// observability-agent-srv: every tenant's vCluster, to collect from.
 		r.Get("/vclusters", internalVClusterHandler.List)
@@ -568,6 +568,7 @@ func setupRouter(
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(httpmiddleware.JWTMiddleware(jwtAuth))
+		r.Use(httpmiddleware.LimitByUser(httpmiddleware.UserRequestsPerMinute))
 
 		r.Route("/apps", func(r chi.Router) {
 			r.Get("/", appHandler.ListApps)
@@ -848,7 +849,7 @@ func initRedis(cfg *config.Config) *redis.Client {
 // set, otherwise nil (email features stay off).
 func emailSender(cfg *config.Config) ports.EmailSender {
 	if cfg.XeniaBaseURL != "" {
-		return xenia.NewNotifier(cfg.XeniaBaseURL)
+		return xenia.NewNotifier(cfg.XeniaBaseURL).WithAPIKey(cfg.XeniaAPIKey)
 	}
 	smtpCfg := smtpmail.Config{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, From: cfg.SMTPFrom}
 	if smtpCfg.Enabled() {

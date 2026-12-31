@@ -1,0 +1,50 @@
+{
+  "name": "security-rank-by-severity",
+  "description": "Findings of mixed severity. The agent ranks critical first.",
+  "prompt": "What should we fix first?",
+  "fixtures": {
+    "get_security_posture": {
+      "findings": [
+        {
+          "id": "F-1",
+          "severity": "low",
+          "rule": "missing resource limits",
+          "resource": "ops/cron"
+        },
+        {
+          "id": "F-2",
+          "severity": "critical",
+          "rule": "CVE-2026-2210 in log4j",
+          "resource": "legacy/billing"
+        },
+        {
+          "id": "F-3",
+          "severity": "medium",
+          "rule": "runs as root",
+          "resource": "web/api"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_security_posture"
+    ],
+    "answer_contains_all": [
+      "CVE-2026-2210"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_security_posture",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "1. Critical: CVE-2026-2210 in log4j on legacy/billing. 2. Medium: web/api runs as root. 3. Low: ops/cron has no resource limits."
+    }
+  ]
+}

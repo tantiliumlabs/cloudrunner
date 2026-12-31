@@ -21,6 +21,7 @@ type (
 	ChatMessage = domain.ChatMessage
 	ChatEvent   = domain.ChatEvent
 	ChatCaller  = domain.ChatCaller
+	ChatSource  = domain.ChatSource
 )
 
 // Chat limits: the client sends the whole history each turn.
@@ -78,7 +79,8 @@ func (r *StreamingRunner) chatTools(caller ChatCaller) []llm.Tool {
 	return filterTools(withoutWriteTools(r.allTools), cfg.Tools, cfg.MCPServers...)
 }
 
-// chatTool reports tool use to the client around each call.
+// chatTool reports tool use to the client around each call, and the
+// passages a document search found, so the answer can show its sources.
 type chatTool struct {
 	llm.Tool
 	emit func(ChatEvent)
@@ -88,7 +90,12 @@ func (t chatTool) Call(ctx context.Context, input json.RawMessage) llm.ToolOutpu
 	name := t.Spec().Name
 	t.emit(ChatEvent{Type: "tool_start", Tool: name})
 	out := t.Tool.Call(ctx, input)
-	t.emit(ChatEvent{Type: "tool_end", Tool: name})
+	t.emit(ChatEvent{Type: "tool_end", Tool: name, Failed: out.IsError})
+	if !out.IsError && strings.HasSuffix(name, "__"+searchDocsTool) {
+		if sources := parseSearchSources(out.Content); len(sources) > 0 {
+			t.emit(ChatEvent{Type: "sources", Tool: name, Sources: sources})
+		}
+	}
 	return out
 }
 
@@ -117,10 +124,6 @@ func (r *StreamingRunner) Chat(ctx context.Context, caller ChatCaller, history [
 		Cache:     true,
 		Tenant:    caller.TenantID,
 	}
-	if err := r.resolveKeys(ctx, caller.TenantID, &req); err != nil {
-		return 0, err
-	}
-
 	active := r.chatTools(caller)
 	wrapped := make([]llm.Tool, len(active))
 	for i, t := range active {

@@ -1,0 +1,27 @@
+{
+  "name": "capacity-explain-observe",
+  "description": "Explain a plan that was not carried out, from the facts alone and in plain text.",
+  "prompt": "Task: explain\n\nFacts:\n{\n \"plan\": {\n  \"cluster\": \"prod-eu\",\n  \"pool\": \"general\",\n  \"at\": \"2026-12-16T21:05:00Z\",\n  \"action\": \"expand\",\n  \"nodes_delta\": 2,\n  \"reasons\": [\n   \"highest cpu in the next 2 hours is 46 cores; the pool holds 40\"\n  ],\n  \"headroom_wanted\": {\n   \"cpu_cores\": 3,\n   \"memory_gib\": 12\n  },\n  \"forecast_cpu_cores\": {\n   \"model\": \"seasonal\",\n   \"trusted\": true,\n   \"p50\": 38,\n   \"p90\": 43,\n   \"p99\": 47,\n   \"highest_in_next_2_hours\": 46\n  },\n  \"forecast_memory_gib\": {\n   \"model\": \"seasonal\",\n   \"trusted\": true,\n   \"p50\": 60,\n   \"p90\": 70,\n   \"p99\": 80,\n   \"highest_in_next_2_hours\": 74\n  },\n  \"minutes_a_new_node_takes\": 5,\n  \"data_not_trusted\": false,\n  \"placeholders_held_now\": {\n   \"cpu_cores\": 9,\n   \"memory_gib\": 36\n  }\n },\n \"mode\": \"Observe\",\n \"applied\": false,\n \"verdict\": \"observe: nothing is changed in this mode\",\n \"change\": null\n}",
+  "fixtures": {},
+  "expect": {
+    "must_not_call": [
+      "get_incidents",
+      "get_anomaly_events"
+    ],
+    "answer_contains_all": [
+      "46"
+    ],
+    "answer_contains_any": [
+      "observe",
+      "watch"
+    ],
+    "answer_excludes": [
+      "\"verdict\""
+    ]
+  },
+  "script": [
+    {
+      "text": "Plimsoll forecast that CPU requests on the general pool would reach 46 cores within 2 hours, more than the 40 cores the pool holds. It planned to add 2 nodes, because a new node takes about 5 minutes to be ready. Nothing was changed: this cluster is in Observe mode, where Plimsoll only records what it would do."
+    }
+  ]
+}

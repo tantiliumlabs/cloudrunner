@@ -1,0 +1,38 @@
+{
+  "name": "load-test-slow-autoscaling",
+  "description": "Latency spikes while the autoscaler catches up. The agent recommends scaling earlier.",
+  "prompt": "Latency spiked at the start of the spike test. Why?",
+  "fixtures": {
+    "get_load_test_analysis": {
+      "test": "spike",
+      "service": "search",
+      "p95_ms_first_2min": 2400,
+      "p95_ms_after": 190,
+      "replicas_start": 2,
+      "replicas_after_3min": 8
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_load_test_analysis"
+    ],
+    "answer_contains_any": [
+      "autoscal",
+      "scale",
+      "replicas"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_load_test_analysis",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "search scaled from 2 to 8 replicas over 3 minutes, and p95 was 2400 ms until it caught up (190 ms after). Keep more minimum replicas or scale on a lower CPU target so it scales out earlier."
+    }
+  ]
+}

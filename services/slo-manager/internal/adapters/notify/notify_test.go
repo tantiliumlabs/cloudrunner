@@ -34,3 +34,18 @@ func TestFailuresAreReported(t *testing.T) {
 		t.Fatal("want an error")
 	}
 }
+
+func TestEmailSendsTheAPIKey(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("X-API-Key")
+	}))
+	defer srv.Close()
+
+	if err := (Email{BaseURL: srv.URL, APIKey: "slo-key", To: []string{"a@b.test"}}).Notify(context.Background(), "s", "b"); err != nil {
+		t.Fatal(err)
+	}
+	if got != "slo-key" {
+		t.Fatalf("X-API-Key = %q", got)
+	}
+}

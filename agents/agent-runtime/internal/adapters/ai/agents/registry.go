@@ -1,6 +1,8 @@
 package agents
 
 import (
+	"time"
+
 	agentdefs "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/agents"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/domain"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/policy"
@@ -16,8 +18,12 @@ type AgentConfig struct {
 	Tier          Tier
 	SystemPrompt  string
 	MaxIterations int
-	Tools         []string
-	MCPServers    []string
+	// Run limits from agent.yaml; 0 means not enforced.
+	MaxTokens   int64
+	MaxCostUSD  float64
+	MaxDuration time.Duration
+	Tools       []string
+	MCPServers  []string
 }
 
 func configFrom(d *agentdefs.Definition) AgentConfig {
@@ -27,6 +33,9 @@ func configFrom(d *agentdefs.Definition) AgentConfig {
 		Tier:          llm.Tier(d.Model.Tier),
 		SystemPrompt:  d.Prompt,
 		MaxIterations: d.Limits.MaxIterations,
+		MaxTokens:     d.Limits.MaxTokens,
+		MaxCostUSD:    d.Limits.MaxCostUSD,
+		MaxDuration:   d.Limits.Duration(),
 		Tools:         d.ToolNames(),
 		MCPServers:    d.MCPServers,
 	}

@@ -60,6 +60,7 @@ const (
 	PartText       PartKind = "text"
 	PartToolCall   PartKind = "tool_call"
 	PartToolResult PartKind = "tool_result"
+	PartDocument   PartKind = "document"
 )
 
 // ToolCall is a model's request to run a tool.
@@ -82,6 +83,7 @@ type Part struct {
 	Text       string      `json:"text,omitempty"`
 	ToolCall   *ToolCall   `json:"tool_call,omitempty"`
 	ToolResult *ToolResult `json:"tool_result,omitempty"`
+	Document   *Document   `json:"document,omitempty"`
 }
 
 // Native is a provider's own encoding of an assistant turn. Some providers

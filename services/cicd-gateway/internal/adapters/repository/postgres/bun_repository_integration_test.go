@@ -57,11 +57,12 @@ func TestRepository_ArgoPipelineLifecycle(t *testing.T) {
 	repo := NewRepository(db)
 	ctx := context.Background()
 
-	p := &domain.Pipeline{
+	p := &domain.Pipeline{Paths: []string{},
 		TenantID: "t1", ClusterID: "default", Name: "web", Repository: "acme/web", Branch: "main",
 		Provider: domain.ProviderGitHub, TriggerEvents: []string{"push"}, Engine: domain.EngineArgo,
 		Branches: []string{"main"}, DockerfilePath: "Dockerfile", ScanSeverity: "CRITICAL,HIGH",
 		WebhookSecretEnc: []byte{1, 2, 3},
+		BuildArgs:        map[string]string{"SITE_URL": "https://example.com"}, TagSuffix: "prod",
 		Environments: []domain.PipelineEnvironment{
 			{Name: "dev", CloudSpaceID: "cs", AppID: "a1"},
 			{Name: "prod", CloudSpaceID: "cs", AppID: "a2", RequiresApproval: true, ApproverUserIDs: []string{"u1"}, ApprovalTimeoutHours: 1},
@@ -79,6 +80,9 @@ func TestRepository_ArgoPipelineLifecycle(t *testing.T) {
 	if len(got.Environments) != 2 || got.Environments[1].Name != "prod" || got.Environments[1].Position != 1 ||
 		got.Environments[1].ApproverUserIDs[0] != "u1" || string(got.WebhookSecretEnc) != string([]byte{1, 2, 3}) {
 		t.Fatalf("round trip = %+v", got)
+	}
+	if got.TagSuffix != "prod" || got.BuildArgs["SITE_URL"] != "https://example.com" {
+		t.Fatalf("build settings = %q %v", got.TagSuffix, got.BuildArgs)
 	}
 	if _, err := repo.GetPipeline(ctx, "t2", p.ID); err == nil {
 		t.Fatal("another tenant read the pipeline")
@@ -170,7 +174,7 @@ func TestRepository_UpdateRunBackdatedFinish(t *testing.T) {
 	repo := NewRepository(db)
 	ctx := context.Background()
 
-	p := &domain.Pipeline{
+	p := &domain.Pipeline{Paths: []string{},
 		TenantID: "t1", ClusterID: "default", Name: "web", Repository: "acme/web", Branch: "main",
 		Provider: domain.ProviderGitHub, TriggerEvents: []string{"push"},
 		Branches: []string{"main"}, DockerfilePath: "Dockerfile",
@@ -216,7 +220,7 @@ func TestRepository_UpdateRunBackdatedFinish(t *testing.T) {
 func newRunWithStages(t *testing.T, repo *Repository, stages ...domain.StageRun) *domain.PipelineRun {
 	t.Helper()
 	ctx := context.Background()
-	p := &domain.Pipeline{
+	p := &domain.Pipeline{Paths: []string{},
 		TenantID: "t1", ClusterID: "default", Name: fmt.Sprintf("web-%d", time.Now().UnixNano()), Repository: "acme/web", Branch: "main",
 		Provider: domain.ProviderGitHub, TriggerEvents: []string{"push"},
 		Branches: []string{"main"}, DockerfilePath: "Dockerfile",
@@ -317,7 +321,7 @@ func TestRepository_RunSummaryAverageDuration(t *testing.T) {
 	repo := NewRepository(db)
 	ctx := context.Background()
 
-	p := &domain.Pipeline{
+	p := &domain.Pipeline{Paths: []string{},
 		TenantID: "t-avg", ClusterID: "default", Name: "avg", Repository: "acme/avg", Branch: "main",
 		Provider: domain.ProviderGitHub, TriggerEvents: []string{"push"},
 		Branches: []string{"main"}, DockerfilePath: "Dockerfile",

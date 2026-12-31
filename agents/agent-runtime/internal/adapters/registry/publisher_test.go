@@ -54,6 +54,12 @@ func TestPublishSendsEveryEntry(t *testing.T) {
 	if len(got) != len(cat.Agents)+2 {
 		t.Fatalf("sent %d requests", len(got))
 	}
+	srePath := ""
+	for _, a := range cat.Agents {
+		if a.Definition.ID == "sre-orchestrator" {
+			srePath = "/internal/v1/agents/sre-orchestrator/versions/" + a.Definition.Version
+		}
+	}
 	var sre struct {
 		Definition struct {
 			ID, Digest string
@@ -61,11 +67,11 @@ func TestPublishSendsEveryEntry(t *testing.T) {
 		}
 		Eval EvalSummary
 	}
-	_ = json.Unmarshal(got["/internal/v1/agents/sre-orchestrator/versions/1.0.0"], &sre)
+	_ = json.Unmarshal(got[srePath], &sre)
 	if sre.Definition.ID != "sre-orchestrator" || !strings.HasPrefix(sre.Definition.Digest, "sha256:") || len(sre.Definition.Tools) == 0 || sre.Eval.Passed != 1 {
-		t.Fatalf("sre body: %s", got["/internal/v1/agents/sre-orchestrator/versions/1.0.0"])
+		t.Fatalf("sre body: %s", got[srePath])
 	}
-	if strings.Contains(string(got["/internal/v1/agents/sre-orchestrator/versions/1.0.0"]), "You are") {
+	if strings.Contains(string(got[srePath]), "You are") {
 		t.Fatal("the prompt is not published; its digest pins it")
 	}
 	var server MCPServer
@@ -83,7 +89,7 @@ func TestPublishSendsEveryEntry(t *testing.T) {
 		t.Errorf("%d change tools, want %d", changes, len(tools.WriteTools))
 	}
 
-	conflict = "/internal/v1/agents/sre-orchestrator/versions/1.0.0"
+	conflict = srePath
 	if err := p.Publish(context.Background(), cat); !errors.Is(err, ErrVersionTaken) {
 		t.Fatalf("conflict: %v", err)
 	}

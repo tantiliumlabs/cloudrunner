@@ -20,6 +20,10 @@ import (
 const (
 	MetaEffect = "tantilium/effect" // read_only | write | side_effect
 	MetaScope  = "tantilium/scope"  // tenant | platform
+	// MetaTenantFilter, set to "X-Tenant-ID", marks a tool whose server
+	// filters every call by the tenant header agent-runtime sends, so it is
+	// safe for tenant runs without namespace injection.
+	MetaTenantFilter = "tantilium/tenant_filter"
 )
 
 // NewServer builds an MCP server over the read-only part of a catalogue.

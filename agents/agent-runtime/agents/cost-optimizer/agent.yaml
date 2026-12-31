@@ -1,5 +1,5 @@
 id: cost-optimizer
-version: 1.0.0
+version: 1.2.0
 name: Cost Optimizer
 purpose: "Finds idle capacity and overspend, and recommends rightsizing."
 owner: FinOps
@@ -15,6 +15,9 @@ model:
   needs: [tool-use]
 limits:
   max_iterations: 10
+  max_tokens: 1000000
+  max_cost_usd: 1
+  max_duration: 20m
 tools:
   - {name: get_cluster_cost, access: read}
   - {name: get_optimization_report, access: read}

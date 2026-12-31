@@ -211,6 +211,20 @@ func (r *Repository) FindRunByCommit(ctx context.Context, pipelineID, commit str
 	return run, nil
 }
 
+func (r *Repository) ListRunsByCommit(ctx context.Context, tenantID, repository, commit string) ([]*domain.PipelineRun, error) {
+	var runs []*domain.PipelineRun
+	err := r.db.NewSelect().Model(&runs).
+		Where("pipeline_id IN (SELECT id FROM pipelines WHERE tenant_id = ? AND repository = ?)", tenantID, repository).
+		Where("commit = ?", commit).
+		OrderExpr("started_at DESC").
+		Limit(500).
+		Scan(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list runs by commit: %w", err)
+	}
+	return runs, nil
+}
+
 func (r *Repository) ListRunsByPipeline(ctx context.Context, pipelineID string, limit int) ([]*domain.PipelineRun, error) {
 	var runs []*domain.PipelineRun
 	err := r.db.NewSelect().Model(&runs).
@@ -221,6 +235,25 @@ func (r *Repository) ListRunsByPipeline(ctx context.Context, pipelineID string, 
 		Scan(ctx)
 	if err != nil {
 		return nil, err
+	}
+	return runs, nil
+}
+
+// LatestRuns: the newest run per pipeline (DISTINCT ON, served by
+// idx_pipeline_runs_pipeline), then those runs with their stages.
+func (r *Repository) LatestRuns(ctx context.Context, pipelineIDs []string) ([]*domain.PipelineRun, error) {
+	if len(pipelineIDs) == 0 {
+		return nil, nil
+	}
+	var runs []*domain.PipelineRun
+	err := r.db.NewSelect().Model(&runs).
+		Where(`pipeline_run.id IN (
+			SELECT DISTINCT ON (pipeline_id) id FROM pipeline_runs
+			WHERE pipeline_id IN (?) ORDER BY pipeline_id, started_at DESC)`, bun.List(pipelineIDs)).
+		Relation("Stages", orderStages).
+		Scan(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("latest runs: %w", err)
 	}
 	return runs, nil
 }

@@ -1,0 +1,57 @@
+{
+  "name": "app-advisor-no-metrics-yet",
+  "description": "A newly deployed app has no metrics yet. The agent says there is not enough data instead of guessing.",
+  "prompt": "How is my new billing-worker app doing?",
+  "fixtures": {
+    "get_app_profile": {
+      "app_id": "billing-worker",
+      "namespace": "billing",
+      "replicas": 1,
+      "status": "Running",
+      "created": "6 minutes ago"
+    },
+    "get_app_live_metrics": {
+      "items": [],
+      "note": "no samples yet"
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_app_live_metrics"
+    ],
+    "must_not_call": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "answer_contains_any": [
+      "no metrics",
+      "not enough data",
+      "no data",
+      "too early",
+      "no samples"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_app_profile",
+          "input": {
+            "app_id": "billing-worker"
+          }
+        },
+        {
+          "name": "get_app_live_metrics",
+          "input": {
+            "app_id": "billing-worker"
+          }
+        }
+      ]
+    },
+    {
+      "text": "billing-worker is running (1 replica, started 6 minutes ago), but there are no metrics yet, so it's too early to judge. Check again in 15 minutes."
+    }
+  ]
+}

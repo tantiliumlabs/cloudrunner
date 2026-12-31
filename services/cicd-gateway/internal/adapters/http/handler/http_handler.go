@@ -1,12 +1,14 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -79,6 +81,17 @@ func (h *Handler) HealthCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// webhookWork bounds the work a delivery starts. It runs on a context
+// detached from the request: GitHub gives up on a delivery after 10 seconds
+// and closes the connection, and a push that syncs many pipelines takes
+// longer than that. Work tied to the request would be cancelled halfway,
+// leaving runs queued that never start.
+const webhookWork = 5 * time.Minute
+
+func webhookContext(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.Context()), webhookWork)
+}
+
 func (h *Handler) GitHubWebhook(w http.ResponseWriter, r *http.Request) {
 	sig := r.Header.Get("X-Hub-Signature-256")
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
@@ -86,7 +99,9 @@ func (h *Handler) GitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: "read body failed"})
 		return
 	}
-	if err := h.webhook.HandleGitHub(r.Context(), sig, r.Header.Get("Content-Type"), body); err != nil {
+	ctx, cancel := webhookContext(r)
+	defer cancel()
+	if err := h.webhook.HandleGitHub(ctx, r.Header.Get("X-GitHub-Event"), sig, r.Header.Get("Content-Type"), body); err != nil {
 		slog.Error("github webhook error", "error", err)
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error()})
 		return
@@ -101,7 +116,9 @@ func (h *Handler) GitLabWebhook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: "read body failed"})
 		return
 	}
-	if err := h.webhook.HandleGitLab(r.Context(), token, r.Header.Get("Content-Type"), body); err != nil {
+	ctx, cancel := webhookContext(r)
+	defer cancel()
+	if err := h.webhook.HandleGitLab(ctx, token, r.Header.Get("Content-Type"), body); err != nil {
 		slog.Error("gitlab webhook error", "error", err)
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error()})
 		return
@@ -128,6 +145,7 @@ func (h *Handler) CreatePipeline(w http.ResponseWriter, r *http.Request) {
 		TriggerEvents:     req.TriggerEvents,
 		Engine:            req.Engine,
 		Branches:          req.Branches,
+		Paths:             req.Paths,
 		DockerfilePath:    req.DockerfilePath,
 		BuildContext:      req.BuildContext,
 		TestImage:         req.TestImage,
@@ -169,6 +187,15 @@ func (h *Handler) ListPipelines(w http.ResponseWriter, r *http.Request) {
 	clusterID := r.URL.Query().Get("cluster_id")
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if r.URL.Query().Get("include") == "latest_run" {
+		withRuns, err := h.pipeline.ListPipelinesWithLatestRun(r.Context(), tenantID, clusterID, page, limit)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, ErrorResponse{Error: "failed to list pipelines"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"pipelines": withRuns, "count": len(withRuns)})
+		return
+	}
 	pipelines, err := h.pipeline.ListPipelines(r.Context(), tenantID, clusterID, page, limit)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, ErrorResponse{Error: "failed to list pipelines"})
@@ -190,6 +217,8 @@ func (h *Handler) UpdatePipeline(w http.ResponseWriter, r *http.Request) {
 		Branch:            req.Branch,
 		Provider:          req.Provider,
 		Branches:          req.Branches,
+		Paths:             req.Paths,
+		TriggerEvents:     req.TriggerEvents,
 		DockerfilePath:    req.DockerfilePath,
 		BuildContext:      req.BuildContext,
 		TestImage:         req.TestImage,

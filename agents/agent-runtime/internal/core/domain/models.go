@@ -90,6 +90,26 @@ type AgentToolCall struct {
 	CreatedAt     time.Time `bun:"created_at" json:"created_at"`
 }
 
+// ToolCallKey is one change tool call by its idempotency key: the run and the
+// model's call ID.
+type ToolCallKey struct {
+	bun.BaseModel `bun:"table:agents.tool_call_keys"`
+	RunID         string     `bun:"run_id,pk"`
+	CallID        string     `bun:"call_id,pk"`
+	Tool          string     `bun:"tool"`
+	PayloadHash   string     `bun:"payload_hash"`
+	Status        string     `bun:"status"` // ToolCallStarted or ToolCallDone
+	Output        string     `bun:"output"`
+	IsError       bool       `bun:"is_error"`
+	CreatedAt     time.Time  `bun:"created_at"`
+	FinishedAt    *time.Time `bun:"finished_at"`
+}
+
+const (
+	ToolCallStarted = "started"
+	ToolCallDone    = "done"
+)
+
 type SSEEvent struct {
 	Type    string `json:"type"`
 	RunID   string `json:"run_id"`

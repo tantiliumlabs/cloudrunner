@@ -1,5 +1,5 @@
 id: app-advisor
-version: 1.0.0
+version: 1.4.0
 name: App Advisor
 purpose: "Reviews the health of your applications and recommends improvements."
 owner: Platform SRE
@@ -15,13 +15,18 @@ model:
   needs: [tool-use]
 limits:
   max_iterations: 12
+  max_tokens: 1200000
+  max_cost_usd: 2
+  max_duration: 20m
 tools:
   - {name: get_app_profile, access: read}
   - {name: get_app_advice, access: read}
   - {name: get_app_live_metrics, access: read}
   - {name: get_cluster_health, access: read}
   - {name: get_pod_metrics, access: read}
+  - {name: get_app_memory_trend, access: read}
   - {name: get_anomaly_events, access: read}
+mcp_servers: [knowledge]
 delegates_to: []
 evals:
   min_score: 0.8

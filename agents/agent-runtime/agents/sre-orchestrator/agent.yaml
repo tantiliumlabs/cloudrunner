@@ -1,5 +1,5 @@
 id: sre-orchestrator
-version: 1.0.0
+version: 1.4.0
 name: SRE Orchestrator
 purpose: "Investigates any problem and finds the cause. Runs every automatic investigation."
 owner: Platform SRE
@@ -15,6 +15,9 @@ model:
   needs: [tool-use, long-context]
 limits:
   max_iterations: 20
+  max_tokens: 2000000
+  max_cost_usd: 3
+  max_duration: 30m
 tools:
   - {name: get_cluster_health, access: read}
   - {name: get_cluster_cost, access: read}
@@ -42,6 +45,7 @@ tools:
   - {name: generate_post_incident_report, access: read}
   - {name: drain_node_action, access: change}
   - {name: get_deployment_revisions, access: read}
+  - {name: get_app_memory_trend, access: read}
   - {name: rollback_deployment, access: change}
   - {name: restart_deployment, access: change}
   - {name: get_load_test_analysis, access: read}
@@ -49,6 +53,7 @@ tools:
   - {name: get_app_advice, access: read}
   - {name: get_app_live_metrics, access: read}
   - {name: get_resource_optimizer_recommendations, access: read}
+mcp_servers: [knowledge]
 delegates_to: []
 evals:
   min_score: 0.8

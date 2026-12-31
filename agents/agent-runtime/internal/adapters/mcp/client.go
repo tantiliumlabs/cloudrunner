@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/usage"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/llm"
 )
 
@@ -21,13 +23,17 @@ type ServerConfig struct {
 	Name  string // short prefix for its tools, e.g. "k8s"
 	URL   string // streamable HTTP endpoint
 	Token string // optional bearer token
+	// TokenFile, if set and Token is not, is a projected service-account
+	// token for the server's audience, re-read as the kubelet rotates it.
+	TokenFile string
 }
 
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,15}$`)
 
 // ParseServers reads MCP_SERVERS, a comma-separated list of name=url pairs,
 // e.g. "k8s=http://kubeopera-mcp-server.kubeopera:8080/mcp". A server's bearer
-// token, if any, comes from MCP_SERVER_<NAME>_TOKEN.
+// token, if any, comes from MCP_SERVER_<NAME>_TOKEN, or from the file
+// MCP_SERVER_<NAME>_TOKEN_FILE (a projected service-account token).
 func ParseServers(getenv func(string) string) ([]ServerConfig, error) {
 	var out []ServerConfig
 	for _, entry := range strings.Split(getenv("MCP_SERVERS"), ",") {
@@ -40,7 +46,10 @@ func ParseServers(getenv func(string) string) ([]ServerConfig, error) {
 		if !ok || !namePattern.MatchString(name) || url == "" {
 			return nil, fmt.Errorf("MCP_SERVERS entry %q: want name=url with a lowercase name of up to 16 characters", entry)
 		}
-		out = append(out, ServerConfig{Name: name, URL: url, Token: strings.TrimSpace(getenv("MCP_SERVER_" + strings.ToUpper(name) + "_TOKEN"))})
+		prefix := "MCP_SERVER_" + strings.ToUpper(name)
+		out = append(out, ServerConfig{Name: name, URL: url,
+			Token:     strings.TrimSpace(getenv(prefix + "_TOKEN")),
+			TokenFile: strings.TrimSpace(getenv(prefix + "_TOKEN_FILE"))})
 	}
 	return out, nil
 }
@@ -55,23 +64,88 @@ type Remote struct {
 	session *mcp.ClientSession
 }
 
-type bearerTransport struct {
-	token string
+// Headers that say whom a tool call is for, taken from the run or chat the
+// call is made in. Servers that serve tenant data (the knowledge service)
+// filter on them; they are trusted because only allowed workloads can
+// authenticate.
+const (
+	HeaderTenant = "X-Tenant-ID" // the run's tenant, or "platform"
+	HeaderRun    = "X-Run-ID"
+	HeaderAgent  = "X-Agent-ID"
+)
+
+// PlatformTenant is sent for platform runs, which have no tenant.
+const PlatformTenant = "platform"
+
+// identityTransport adds the bearer token and, from the request's context,
+// the tenant, run and agent. A request with no run or chat on its context
+// (connecting, listing tools) carries no tenant, so a server that needs one
+// refuses the call rather than guessing.
+type identityTransport struct {
+	token *tokenSource
 	base  http.RoundTripper
 }
 
-func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+func (t identityTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+b.token)
-	return b.base.RoundTrip(r)
+	if t.token != nil {
+		tok, err := t.token.get()
+		if err != nil {
+			return nil, err
+		}
+		if tok != "" {
+			r.Header.Set("Authorization", "Bearer "+tok)
+		}
+	}
+	if a := usage.From(r.Context()); a != nil {
+		tenant := a.TenantID
+		if tenant == "" {
+			tenant = PlatformTenant
+		}
+		r.Header.Set(HeaderTenant, tenant)
+		if a.RunID != "" {
+			r.Header.Set(HeaderRun, a.RunID)
+		}
+		if a.AgentType != "" {
+			r.Header.Set(HeaderAgent, a.AgentType)
+		}
+	}
+	return t.base.RoundTrip(r)
+}
+
+// tokenSource is a fixed token or a file re-read at most once a minute.
+type tokenSource struct {
+	fixed string
+	file  string
+
+	mu  sync.Mutex
+	tok string
+	at  time.Time
+}
+
+func (s *tokenSource) get() (string, error) {
+	if s.fixed != "" || s.file == "" {
+		return s.fixed, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tok != "" && time.Since(s.at) < time.Minute {
+		return s.tok, nil
+	}
+	b, err := os.ReadFile(s.file)
+	if err != nil {
+		return "", fmt.Errorf("mcp token: %w", err)
+	}
+	s.tok, s.at = strings.TrimSpace(string(b)), time.Now()
+	return s.tok, nil
 }
 
 // Connect opens a session to an external server.
 func Connect(ctx context.Context, cfg ServerConfig) (*Remote, error) {
-	hc := &http.Client{Timeout: 2 * time.Minute}
-	if cfg.Token != "" {
-		hc.Transport = bearerTransport{token: cfg.Token, base: http.DefaultTransport}
-	}
+	hc := &http.Client{Timeout: 2 * time.Minute, Transport: identityTransport{
+		token: &tokenSource{fixed: cfg.Token, file: cfg.TokenFile},
+		base:  http.DefaultTransport,
+	}}
 	r := &Remote{cfg: cfg, http: hc, client: mcp.NewClient(&mcp.Implementation{Name: "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime", Version: "1"}, nil)}
 	if _, err := r.sessionFor(ctx); err != nil {
 		return nil, err
@@ -140,7 +214,12 @@ func (r *Remote) Tools(ctx context.Context) ([]llm.Tool, error) {
 		if t.Annotations != nil && t.Annotations.ReadOnlyHint {
 			effect = llm.EffectReadOnly
 		}
-		out = append(out, &remoteTool{remote: r, name: t.Name, effect: effect, spec: llm.ToolSpec{
+		// A read-only tool whose server filters by the tenant header this
+		// client sends may be offered to tenant runs. (MetaScope "tenant"
+		// is not enough: it means the caller scopes the call by namespace.)
+		filter, _ := t.Meta[MetaTenantFilter].(string)
+		tenantScoped := effect == llm.EffectReadOnly && filter == HeaderTenant
+		out = append(out, &remoteTool{remote: r, name: t.Name, effect: effect, tenantScoped: tenantScoped, spec: llm.ToolSpec{
 			Name:        name,
 			Description: "[" + r.cfg.Name + "] " + llm.CleanUntrusted(t.Description),
 			Schema:      schema,
@@ -152,14 +231,19 @@ func (r *Remote) Tools(ctx context.Context) ([]llm.Tool, error) {
 var toolNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
 type remoteTool struct {
-	remote *Remote
-	name   string
-	effect llm.Effect
-	spec   llm.ToolSpec
+	remote       *Remote
+	name         string
+	effect       llm.Effect
+	tenantScoped bool
+	spec         llm.ToolSpec
 }
 
 func (t *remoteTool) Spec() llm.ToolSpec { return t.spec }
 func (t *remoteTool) Effect() llm.Effect { return t.effect }
+
+// TenantScoped reports whether the server scopes this tool to the tenant
+// sent with each call, which makes it safe for tenant runs.
+func (t *remoteTool) TenantScoped() bool { return t.tenantScoped }
 
 func (t *remoteTool) Call(ctx context.Context, input json.RawMessage) llm.ToolOutput {
 	if len(input) == 0 {

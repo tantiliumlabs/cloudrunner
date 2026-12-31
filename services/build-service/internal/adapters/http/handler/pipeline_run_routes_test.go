@@ -19,6 +19,9 @@ func (emptyExecRepo) GetExecution(context.Context, string) (*domain.PipelineExec
 	return nil, nil
 }
 func (emptyExecRepo) UpdateExecution(context.Context, *domain.PipelineExecution) error { return nil }
+func (emptyExecRepo) ListActiveExecutions(context.Context, string) ([]*domain.PipelineExecution, error) {
+	return nil, nil
+}
 
 // The pipeline-run routes live on the root router next to the existing
 // /api/v1 subrouter -- check chi routes each request to the right one and

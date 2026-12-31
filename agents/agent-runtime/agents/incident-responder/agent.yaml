@@ -1,5 +1,5 @@
 id: incident-responder
-version: 1.0.0
+version: 1.4.0
 name: Incident Responder
 purpose: "Triages open incidents, finds the cause and recommends the fix."
 owner: Platform SRE
@@ -15,6 +15,9 @@ model:
   needs: [tool-use, long-context]
 limits:
   max_iterations: 15
+  max_tokens: 1500000
+  max_cost_usd: 2.5
+  max_duration: 25m
 tools:
   - {name: get_incidents, access: read}
   - {name: get_anomaly_events, access: read}
@@ -26,8 +29,10 @@ tools:
   - {name: generate_post_incident_report, access: read}
   - {name: drain_node_action, access: change}
   - {name: get_deployment_revisions, access: read}
+  - {name: get_app_memory_trend, access: read}
   - {name: rollback_deployment, access: change}
   - {name: restart_deployment, access: change}
+mcp_servers: [knowledge]
 delegates_to: []
 evals:
   min_score: 0.8

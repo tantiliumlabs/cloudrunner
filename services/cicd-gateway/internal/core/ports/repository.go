@@ -46,6 +46,12 @@ type PipelineRepository interface {
 	// GET .../runs/find) falls back to creating its own run in that case.
 	FindRunByCommit(ctx context.Context, pipelineID, commit string) (*domain.PipelineRun, error)
 	ListRunsByPipeline(ctx context.Context, pipelineID string, limit int) ([]*domain.PipelineRun, error)
+	// LatestRuns returns the newest run (with stages) of each of
+	// pipelineIDs that has one, in a single query.
+	LatestRuns(ctx context.Context, pipelineIDs []string) ([]*domain.PipelineRun, error)
+	// ListRunsByCommit returns every run, newest first, of the tenant's
+	// pipelines for repository at commit.
+	ListRunsByCommit(ctx context.Context, tenantID, repository, commit string) ([]*domain.PipelineRun, error)
 	// UpdateRun applies a status/stage report; zero-valued fields of
 	// update are left unchanged.
 	UpdateRun(ctx context.Context, id string, update domain.RunUpdate) error

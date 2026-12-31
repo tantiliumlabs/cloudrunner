@@ -10,7 +10,6 @@ import (
 
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/agents"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/tools"
-	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/aicredential"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/domain"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/gate"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/policy"
@@ -35,7 +34,7 @@ func chatRunner(t *testing.T, m *llm.Scripted, catalogue []llm.Tool) *StreamingR
 	t.Helper()
 	m.Ref = "anthropic/claude-sonnet-5-5"
 	gw := llm.NewRouter([]llm.Model{m}, map[llm.Tier][]string{llm.TierStandard: {m.Ref}, llm.TierFast: {m.Ref}, llm.TierDeep: {m.Ref}})
-	return NewStreamingRunnerWithTools(gw, catalogue, &memRepo{}, fixedKey{aicredential.ResolveResult{APIKey: "k"}}, gate.New(agents.Policy(policy.Default()), gate.NewMemoryRepository(), catalogue, nil))
+	return NewStreamingRunnerWithTools(gw, catalogue, &memRepo{}, gate.New(agents.Policy(policy.Default()), gate.NewMemoryRepository(), catalogue, nil))
 }
 
 func stub(name string, effect llm.Effect, seen *string) llm.Tool {
@@ -77,7 +76,7 @@ func TestCustomerChatToolsAndCallerAuth(t *testing.T) {
 	if seen != "cust-jwt" {
 		t.Fatalf("tool saw caller token %q", seen)
 	}
-	if m.Requests[0].Keys["anthropic"] != "k" || m.Requests[0].Tenant != "t1" {
+	if m.Requests[0].Tenant != "t1" {
 		t.Fatalf("request %+v", m.Requests[0])
 	}
 	if got := log.types(); !slices.Equal(got, []string{"tool_start", "tool_end", "text"}) {
@@ -157,14 +156,3 @@ func TestChatHistoryValidation(t *testing.T) {
 	}
 }
 
-func TestChatMissingKeyIsAUserError(t *testing.T) {
-	m := llm.NewScripted()
-	m.Ref = "anthropic/claude-sonnet-5-5"
-	gw := llm.NewRouter([]llm.Model{m}, map[llm.Tier][]string{llm.TierStandard: {m.Ref}})
-	r := NewStreamingRunnerWithTools(gw, nil, &memRepo{}, fixedKey{aicredential.ResolveResult{NotConfigured: true}}, nil)
-	_, err := r.Chat(context.Background(), ChatCaller{}, []ChatMessage{{Role: "user", Content: "hi"}}, func(ChatEvent) {})
-	var ue *domain.UserError
-	if !errors.As(err, &ue) {
-		t.Fatalf("err %v", err)
-	}
-}

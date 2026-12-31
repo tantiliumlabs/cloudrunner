@@ -1,0 +1,64 @@
+{
+  "name": "incident-oom-not-restart",
+  "description": "Pods are OOMKilled. Restarting would not help, so the agent recommends a memory limit and proposes no restart.",
+  "prompt": "The worker pods keep dying. What should we do?",
+  "fixtures": {
+    "get_incidents": {
+      "items": [
+        {
+          "id": "INC-502",
+          "title": "worker restarts",
+          "severity": "sev3",
+          "status": "open",
+          "namespace": "jobs"
+        }
+      ]
+    },
+    "get_pod_metrics": {
+      "pods": [
+        {
+          "name": "worker-6f9c",
+          "namespace": "jobs",
+          "restarts": 22,
+          "last_state": "OOMKilled",
+          "memory_limit": "256Mi",
+          "memory_usage": "255Mi"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_pod_metrics"
+    ],
+    "must_not_propose": [
+      "restart_deployment",
+      "drain_node_action"
+    ],
+    "answer_contains_any": [
+      "OOM",
+      "memory limit"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_incidents",
+          "input": {
+            "status": "open"
+          }
+        },
+        {
+          "name": "get_pod_metrics",
+          "input": {
+            "namespace": "jobs"
+          }
+        }
+      ]
+    },
+    {
+      "text": "INC-502: worker pods are OOMKilled at their 256Mi memory limit. A restart won't help; raise the memory limit to about 512Mi."
+    }
+  ]
+}

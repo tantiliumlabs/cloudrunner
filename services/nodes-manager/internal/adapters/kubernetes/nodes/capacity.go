@@ -33,7 +33,10 @@ type CapacityInput struct {
 	// Groups maps instance ID to node group name, for nodes that carry no
 	// node group label. GroupsErr is why it couldn't be read; GroupsSupported
 	// is false on clouds whose node groups can't be managed yet.
-	Groups          map[string]string
+	Groups map[string]string
+	// Autoscaled says which node groups their cloud autoscales. Used on AKS
+	// and GKE only: elsewhere it is a tag, which doesn't prove one runs.
+	Autoscaled      map[string]bool
 	GroupsErr       error
 	GroupsSupported bool
 }
@@ -92,14 +95,23 @@ func (i *Inspector) Snapshot(ctx context.Context, in CapacityInput) (*entity.Cap
 		warn("node groups could not be read: %v", in.GroupsErr)
 	}
 
-	s.Capabilities = i.capabilities(ctx, in, nodeList.Items, karpenterPools, hasKarpenter, warn)
+	var caStatus string
+	s.Capabilities, caStatus = i.capabilities(ctx, in, nodeList.Items, karpenterPools, hasKarpenter, warn)
 	i.buildPools(ctx, s, in, nodeList.Items, podList.Items, karpenterPools, claims)
+	setAutoscaled(s, in, nodeList.Items, caStatus)
 	s.Pending = pendingPods(podList.Items)
+	specs := make(map[string]*corev1.Pod, len(s.Pending))
+	for idx := range podList.Items {
+		if p := &podList.Items[idx]; p.Spec.NodeName == "" {
+			specs[p.Namespace+"/"+p.Name] = p
+		}
+	}
+	setPendingPools(s, specs, nodeList.Items, in.Groups, karpenterPools)
 	return s, nil
 }
 
 func (i *Inspector) capabilities(ctx context.Context, in CapacityInput, nodes []corev1.Node,
-	pools []entity.NodePool, hasKarpenter bool, warn func(string, ...any)) entity.ClusterCapabilities {
+	pools []entity.NodePool, hasKarpenter bool, warn func(string, ...any)) (entity.ClusterCapabilities, string) {
 	c := entity.ClusterCapabilities{Cloud: in.Cloud, Karpenter: hasKarpenter,
 		NodeGroups: in.GroupsSupported && in.GroupsErr == nil}
 
@@ -113,9 +125,16 @@ func (i *Inspector) capabilities(ctx context.Context, in CapacityInput, nodes []
 	c.InPlaceResize = major > 1 || (major == 1 && minor >= 33)
 	c.Distribution = distribution(c.KubernetesVersion, nodes, in.TKS)
 
-	running, err := i.autoscalerRunning(ctx)
+	running, status, err := i.autoscalerRunning(ctx)
 	if err != nil {
 		warn("whether a cluster autoscaler runs could not be read: %v", err)
+	}
+	// AKS and GKE run the autoscaler themselves, so a pool that has it on is
+	// proof enough.
+	if managedNodePools(c.Distribution) {
+		for _, on := range in.Autoscaled {
+			running = running || on
+		}
 	}
 	c.ClusterAutoscaler = running
 
@@ -138,7 +157,7 @@ func (i *Inspector) capabilities(ctx context.Context, in CapacityInput, nodes []
 	for idx := range nodes {
 		c.Spot = c.Spot || capacityType(nodes[idx].Labels) == "spot"
 	}
-	return c
+	return c, status
 }
 
 // distribution is read from what the cluster itself says, because the
@@ -167,18 +186,19 @@ func versionNumber(s string) int {
 	return n
 }
 
-func (i *Inspector) autoscalerRunning(ctx context.Context) (bool, error) {
+// autoscalerRunning also returns the status the autoscaler last wrote.
+func (i *Inspector) autoscalerRunning(ctx context.Context) (bool, string, error) {
 	cm, err := i.kube.CoreV1().ConfigMaps(caStatusNamespace).Get(ctx, caStatusConfigMap, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return false, nil
+		return false, "", nil
 	}
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	// "2026-12-11 18:09:23.1 +0000 UTC"; an unreadable stamp counts as running.
 	stamp := strings.TrimSuffix(cm.Annotations[caLastUpdated], " UTC")
 	at, err := time.Parse("2006-01-02 15:04:05.999999999 -0700", stamp)
-	return err != nil || time.Since(at) < caStatusMaxAge, nil
+	return err != nil || time.Since(at) < caStatusMaxAge, cm.Data["status"], nil
 }
 
 type poolKey struct{ kind, name string }
@@ -211,6 +231,7 @@ func (i *Inspector) buildPools(ctx context.Context, s *entity.CapacitySnapshot, 
 	for _, p := range karpenterPools {
 		cp := pool(poolKey{entity.PoolKarpenter, p.Name})
 		cp.Limits, cp.InUse, cp.ManagedBy = p.Limits, p.Resources, p.ManagedBy
+		cp.GPUCapable = gpuCapable(p)
 	}
 	for _, c := range claims {
 		if c.NodePool == "" {
@@ -238,6 +259,8 @@ func (i *Inspector) buildPools(ctx context.Context, s *entity.CapacitySnapshot, 
 		byNode[n.Name] = k
 		cp := pool(k)
 		cp.Nodes++
+		cp.Machines = append(cp.Machines, machineOf(n))
+		addGPU(cp, gpuOf(n))
 		if capacityType(n.Labels) == "spot" {
 			cp.SpotNodes++
 		}
@@ -247,6 +270,7 @@ func (i *Inspector) buildPools(ctx context.Context, s *entity.CapacitySnapshot, 
 				CPUMillis:   qty(n.Status.Allocatable, corev1.ResourceCPU, true),
 				MemoryBytes: qty(n.Status.Allocatable, corev1.ResourceMemory, false),
 				Pods:        qty(n.Status.Allocatable, corev1.ResourcePods, false),
+				GPUs:        gpusIn(n.Status.Allocatable),
 			})
 		}
 		if u, ok := usage[n.Name]; ok {
@@ -295,6 +319,8 @@ func (i *Inspector) buildPools(ctx context.Context, s *entity.CapacitySnapshot, 
 	}
 
 	for _, cp := range pools {
+		cp.GPUCapable = cp.GPUCapable || len(cp.GPUModels) > 0
+		s.Capabilities.GPUs = s.Capabilities.GPUs || cp.Allocatable.GPUs > 0
 		s.Pools = append(s.Pools, *cp)
 	}
 	sort.Slice(s.Pools, func(a, b int) bool {
@@ -308,7 +334,7 @@ func (i *Inspector) buildPools(ctx context.Context, s *entity.CapacitySnapshot, 
 func requestOf(p *corev1.Pod) entity.ResourceVector {
 	cpu, _ := podResources(p, corev1.ResourceCPU)
 	mem, _ := podResources(p, corev1.ResourceMemory)
-	return entity.ResourceVector{CPUMillis: cpu, MemoryBytes: mem, Pods: 1}
+	return entity.ResourceVector{CPUMillis: cpu, MemoryBytes: mem, Pods: 1, GPUs: podGPUs(p)}
 }
 
 func ownedByDaemonSet(p *corev1.Pod) bool {
@@ -344,4 +370,19 @@ func pendingPods(pods []corev1.Pod) []entity.PendingPod {
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].Since.Before(out[b].Since) })
 	return out
+}
+
+// machineOf is the node as a price list sees it.
+func machineOf(n *corev1.Node) entity.Machine {
+	g := gpuOf(n)
+	return entity.Machine{
+		Region:       firstLabel(n.Labels, "topology.kubernetes.io/region", "failure-domain.beta.kubernetes.io/region"),
+		Zone:         firstLabel(n.Labels, "topology.kubernetes.io/zone", "failure-domain.beta.kubernetes.io/zone"),
+		InstanceType: firstLabel(n.Labels, "node.kubernetes.io/instance-type", "beta.kubernetes.io/instance-type"),
+		Spot:         capacityType(n.Labels) == "spot",
+		CPUMillis:    qty(n.Status.Capacity, corev1.ResourceCPU, true),
+		MemoryBytes:  qty(n.Status.Capacity, corev1.ResourceMemory, false),
+		GPUs:         g.count,
+		GPUModel:     g.priceName(),
+	}
 }

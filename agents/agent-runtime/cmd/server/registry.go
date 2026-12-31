@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"io"
+	"log"
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	agentdefs "github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/agents"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/registry"
@@ -26,9 +28,7 @@ func scriptedEvals(ctx context.Context) map[string]registry.EvalSummary {
 		slog.Error("load eval scenarios", "err", err)
 		return out
 	}
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
-	defer slog.SetDefault(prev)
+	defer silenceLogs()()
 	for _, sc := range scs {
 		s := out[string(sc.Agent)]
 		s.Mode = "scripted"
@@ -41,10 +41,24 @@ func scriptedEvals(ctx context.Context) map[string]registry.EvalSummary {
 	return out
 }
 
+// silenceLogs discards all logging until the returned function runs. Putting
+// the previous slog default back is not enough: slog.SetDefault also points
+// the log package's output at the new handler, and restoring the built-in
+// default does not undo that, so every later line went to io.Discard.
+func silenceLogs() (restore func()) {
+	prev, out, flags := slog.Default(), log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return func() {
+		slog.SetDefault(prev)
+		log.SetOutput(out)
+		log.SetFlags(flags)
+	}
+}
+
 // publishToRegistry sends this release's agents, tool catalogue and model
 // tiers to the Agent Registry in the background. AGENT_REGISTRY_URL unset
 // means no registry (local runs).
-func publishToRegistry(ctx context.Context, results map[string]registry.EvalSummary, gateway *llm.Router, prices usage.Prices, builtin []llm.Tool) {
+func publishToRegistry(ctx context.Context, results map[string]registry.EvalSummary, gw *llm.Gateway, prices usage.Prices, builtin []llm.Tool) {
 	base := strings.TrimSpace(os.Getenv("AGENT_REGISTRY_URL"))
 	if base == "" {
 		slog.Info("AGENT_REGISTRY_URL not set: agents are not published to the registry")
@@ -66,21 +80,48 @@ func publishToRegistry(ctx context.Context, results map[string]registry.EvalSumm
 		mcpURL = self + "/mcp"
 	}
 	cat.Server = registry.ToolCatalogue(mcpURL, builtin)
-	cat.Models = modelEntries(gateway, prices)
 
 	tokenFile := strings.TrimSpace(os.Getenv("AGENT_REGISTRY_TOKEN_FILE"))
 	if tokenFile == "" {
 		tokenFile = "/var/run/secrets/tokens/agent-registry/token"
 	}
-	go registry.New(base, tokenFile).Run(ctx, cat)
+	go func() {
+		cat.Models = modelEntries(gatewayAliases(ctx, gw), prices)
+		registry.New(base, tokenFile).Run(ctx, cat)
+	}()
 }
 
-// modelEntries lists each model the tiers route to, in tier order.
-func modelEntries(gateway *llm.Router, prices usage.Prices) []registry.Model {
+// gatewayAliases asks llm-gateway which models serve each tier, trying for
+// about a minute (both may be starting together). Nil if it never answers.
+func gatewayAliases(ctx context.Context, gw *llm.Gateway) []llm.Alias {
+	for attempt := 0; attempt < 6; attempt++ {
+		actx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		aliases, err := gw.Aliases(actx)
+		cancel()
+		if err == nil {
+			return aliases
+		}
+		slog.Warn("list llm-gateway models", "attempt", attempt+1, "err", err)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(10 * time.Second):
+		}
+	}
+	return nil
+}
+
+// modelEntries lists each model the tiers route to, in tier order, from the
+// gateway's aliases.
+func modelEntries(aliases []llm.Alias, prices usage.Prices) []registry.Model {
+	byName := map[string][]string{}
+	for _, a := range aliases {
+		byName[a.Name] = a.Models
+	}
 	var out []registry.Model
 	index := map[string]int{}
 	for _, t := range []llm.Tier{llm.TierFast, llm.TierStandard, llm.TierDeep} {
-		for _, ref := range gateway.Candidates(&llm.Request{Tier: t}) {
+		for _, ref := range byName[string(t)] {
 			i, ok := index[ref]
 			if !ok {
 				m := registry.Model{Ref: ref}

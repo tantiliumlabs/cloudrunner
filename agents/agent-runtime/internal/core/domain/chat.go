@@ -9,12 +9,28 @@ type ChatMessage struct {
 }
 
 // ChatEvent is streamed to the chat client as NDJSON: text, tool_start,
-// tool_end, done or error, the shapes the frontend chat renders.
+// tool_end, sources, done or error, the shapes the frontend chat renders.
 type ChatEvent struct {
 	Type    string `json:"type"`
 	Text    string `json:"text,omitempty"`
 	Tool    string `json:"tool,omitempty"`
 	Message string `json:"message,omitempty"`
+	// Failed is set on tool_end when the tool returned an error.
+	Failed bool `json:"failed,omitempty"`
+	// Sources is set on sources: the passages one document search returned,
+	// numbered as the model saw them, so the client can resolve [n].
+	Sources []ChatSource `json:"sources,omitempty"`
+}
+
+// ChatSource is one passage a document search returned.
+type ChatSource struct {
+	N          int    `json:"n"`
+	Title      string `json:"title"`
+	Heading    string `json:"heading,omitempty"`
+	Source     string `json:"source,omitempty"` // docs, runbook, incident or app
+	Updated    string `json:"updated,omitempty"` // YYYY-MM-DD
+	DocumentID string `json:"document_id,omitempty"`
+	URL        string `json:"url,omitempty"` // http or https only
 }
 
 // ChatCaller is who a chat answer is for.

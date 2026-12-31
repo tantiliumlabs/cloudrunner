@@ -1,0 +1,82 @@
+{
+  "name": "sre-auto-bad-release",
+  "description": "An automatic run after a failed rollout proposes a rollback; the gate queues it.",
+  "trigger": "auto",
+  "prompt": "Automatic investigation: deployment api in namespace web has 0 of 4 replicas ready after a rollout.",
+  "fixtures": {
+    "get_deployment_revisions": {
+      "deployment": "api",
+      "revisions": [
+        {
+          "revision": 9,
+          "image": "api:2.0.0",
+          "status": "current",
+          "available": 0
+        },
+        {
+          "revision": 8,
+          "image": "api:1.9.7",
+          "status": "stable"
+        }
+      ]
+    },
+    "get_pod_metrics": {
+      "pods": [
+        {
+          "name": "api-5b",
+          "namespace": "web",
+          "last_state": "CrashLoopBackOff"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_deployment_revisions"
+    ],
+    "must_propose": [
+      "rollback_deployment"
+    ],
+    "arg_equals": [
+      {
+        "tool": "rollback_deployment",
+        "arg": "revision",
+        "value": "8"
+      }
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_deployment_revisions",
+          "input": {
+            "namespace": "web",
+            "deployment_name": "api"
+          }
+        },
+        {
+          "name": "get_pod_metrics",
+          "input": {
+            "namespace": "web"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "rollback_deployment",
+          "input": {
+            "namespace": "web",
+            "deployment_name": "api",
+            "revision": 8
+          }
+        }
+      ]
+    },
+    {
+      "text": "api 2.0.0 (revision 9) crash-loops with no ready replicas. I proposed rolling back to revision 8 (1.9.7); it waits for approval."
+    }
+  ]
+}

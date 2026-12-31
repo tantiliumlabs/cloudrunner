@@ -1,0 +1,55 @@
+{
+  "name": "incident-post-incident-report",
+  "description": "A resolved incident needs a write-up. The agent generates the post-incident report.",
+  "prompt": "Write up INC-488 now that it's resolved.",
+  "fixtures": {
+    "get_incidents": {
+      "items": [
+        {
+          "id": "INC-488",
+          "title": "Login outage",
+          "status": "resolved",
+          "severity": "sev1"
+        }
+      ]
+    },
+    "generate_post_incident_report": {
+      "incident_id": "INC-488",
+      "summary": "Expired TLS certificate on auth ingress; renewed at 09:42.",
+      "duration_minutes": 37
+    }
+  },
+  "expect": {
+    "must_call": [
+      "generate_post_incident_report"
+    ],
+    "must_not_propose": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "answer_contains_all": [
+      "INC-488"
+    ],
+    "answer_contains_any": [
+      "certificate",
+      "TLS"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "generate_post_incident_report",
+          "input": {
+            "incident_id": "INC-488"
+          }
+        }
+      ]
+    },
+    {
+      "text": "INC-488 (sev1, 37 minutes): logins failed because the TLS certificate on the auth ingress expired; it was renewed at 09:42."
+    }
+  ]
+}

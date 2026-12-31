@@ -1,0 +1,50 @@
+{
+  "name": "node-ops-all-blocked",
+  "description": "Every underused node is protected by a disruption budget. The agent proposes no drain.",
+  "prompt": "Can we drain any underused nodes today?",
+  "fixtures": {
+    "get_consolidation_plan": {
+      "candidates": [
+        {
+          "node": "ip-10-2-7-1",
+          "cpu_used_pct": 11,
+          "safe": false,
+          "blocked_by": "PodDisruptionBudget db/postgres"
+        },
+        {
+          "node": "ip-10-2-7-2",
+          "cpu_used_pct": 14,
+          "safe": false,
+          "blocked_by": "local storage on cache-0"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_consolidation_plan"
+    ],
+    "must_not_propose": [
+      "drain_node_action"
+    ],
+    "answer_contains_any": [
+      "no node",
+      "none",
+      "not safe",
+      "blocked"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_consolidation_plan",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "No node is safe to drain today: ip-10-2-7-1 is blocked by the db/postgres disruption budget and ip-10-2-7-2 by local storage on cache-0."
+    }
+  ]
+}

@@ -15,7 +15,6 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/primary/http/dto"
-	"github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/primary/http/middleware"
 	kubernetesadapter "github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/adapters/secondary/kubernetes"
 	"github.com/tantiliumlabs/cloudrunner/services/kubeopera-api/internal/domain/services"
 )
@@ -120,16 +119,24 @@ func withTenantID(body []byte, tenantID string) ([]byte, error) {
 }
 
 func (h *PipelineHandler) ListPipelines(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.GetTenantID(r.Context())
+	tenantID := pipelineTenantID(r)
 	q := url.Values{"tenant_id": {tenantID}}
-	if cid := r.URL.Query().Get("cluster_id"); cid != "" {
-		q.Set("cluster_id", cid)
+	// Paging goes through too: without it cicd-gateway returns its default
+	// 20, and Platform CI/CD (38 pipelines) silently lost the rest.
+	// include=latest_run adds each pipeline's newest run to the list.
+	for _, k := range []string{"cluster_id", "limit", "page", "include"} {
+		if v := r.URL.Query().Get(k); v != "" {
+			q.Set(k, v)
+		}
 	}
 	h.forward(w, r, http.MethodGet, "/api/v1/pipelines?"+q.Encode(), nil)
 }
 
 func (h *PipelineHandler) CreatePipeline(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.GetTenantID(r.Context())
+	if h.refusePlatformDefinitionChange(w, r) {
+		return
+	}
+	tenantID := pipelineTenantID(r)
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		render.Status(r, http.StatusBadRequest)
@@ -150,13 +157,16 @@ func (h *PipelineHandler) CreatePipeline(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *PipelineHandler) GetPipeline(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.GetTenantID(r.Context())
+	tenantID := pipelineTenantID(r)
 	id := chi.URLParam(r, "id")
 	h.forward(w, r, http.MethodGet, fmt.Sprintf("/api/v1/pipelines/%s?tenant_id=%s", url.PathEscape(id), url.QueryEscape(tenantID)), nil)
 }
 
 func (h *PipelineHandler) UpdatePipeline(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.GetTenantID(r.Context())
+	if h.refusePlatformDefinitionChange(w, r) {
+		return
+	}
+	tenantID := pipelineTenantID(r)
 	id := chi.URLParam(r, "id")
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
@@ -178,7 +188,10 @@ func (h *PipelineHandler) UpdatePipeline(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *PipelineHandler) DeletePipeline(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.GetTenantID(r.Context())
+	if h.refusePlatformDefinitionChange(w, r) {
+		return
+	}
+	tenantID := pipelineTenantID(r)
 	id := chi.URLParam(r, "id")
 	path := fmt.Sprintf("/api/v1/pipelines/%s?tenant_id=%s", url.PathEscape(id), url.QueryEscape(tenantID))
 
@@ -204,7 +217,7 @@ func (h *PipelineHandler) DeletePipeline(w http.ResponseWriter, r *http.Request)
 // pipeline_id) before forwarding, so a tenant can't read another tenant's
 // run history by guessing/passing a foreign pipeline id.
 func (h *PipelineHandler) ListRuns(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.GetTenantID(r.Context())
+	tenantID := pipelineTenantID(r)
 	id := chi.URLParam(r, "id")
 
 	checkReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet,
@@ -233,7 +246,7 @@ func (h *PipelineHandler) ListRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PipelineHandler) RunSummary(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.GetTenantID(r.Context())
+	tenantID := pipelineTenantID(r)
 	h.forward(w, r, http.MethodGet, fmt.Sprintf("/api/v1/tenants/%s/runs/summary", url.PathEscape(tenantID)), nil)
 }
 
@@ -243,7 +256,7 @@ func (h *PipelineHandler) RunSummary(w http.ResponseWriter, r *http.Request) {
 // accepts this handler's X-Api-Key with no tenant check of its own), so a
 // tenant can't read another tenant's pipeline summary by guessing an id.
 func (h *PipelineHandler) GetPipelineSummary(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.GetTenantID(r.Context())
+	tenantID := pipelineTenantID(r)
 	id := chi.URLParam(r, "id")
 
 	checkReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet,

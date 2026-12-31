@@ -1,0 +1,36 @@
+{
+  "name": "load-test-no-results",
+  "description": "No load test has been run. The agent says so instead of making up results.",
+  "prompt": "What did the last load test show?",
+  "fixtures": {
+    "get_load_test_analysis": {
+      "items": [],
+      "note": "no results found"
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_load_test_analysis"
+    ],
+    "answer_contains_any": [
+      "no results",
+      "no load test",
+      "no load-test",
+      "haven't",
+      "not found"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_load_test_analysis",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "There are no load-test results yet. Run a load test and I'll analyse it."
+    }
+  ]
+}

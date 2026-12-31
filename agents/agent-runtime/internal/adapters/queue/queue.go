@@ -163,6 +163,9 @@ type runWorker struct {
 func (w *runWorker) Timeout(*river.Job[RunArgs]) time.Duration { return w.timeout }
 
 func (w *runWorker) Work(ctx context.Context, job *river.Job[RunArgs]) error {
+	// A shutdown cancels ctx; River then makes the job available again at
+	// once without using up the attempt, and another replica resumes the
+	// run from its checkpoint.
 	err := w.exec.ExecuteRun(ctx, job.Args.RunID, job.Attempt, job.Attempt >= job.MaxAttempts)
 	if errors.Is(err, domain.ErrRunNotRetryable) {
 		// Recorded on the run already; retrying would only repeat it.

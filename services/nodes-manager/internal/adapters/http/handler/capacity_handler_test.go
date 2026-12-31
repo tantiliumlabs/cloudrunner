@@ -123,6 +123,9 @@ func (p *groupProvider) SetSize(_ context.Context, _ port.ClusterScope, id strin
 	p.groups[id].Desired = *c.Desired
 	return nil
 }
+func (p *groupProvider) RemoveInstance(context.Context, port.ClusterScope, string, string) error {
+	return nil
+}
 func (p *groupProvider) ReplaceInstance(context.Context, port.ClusterScope, string, string) error {
 	return nil
 }

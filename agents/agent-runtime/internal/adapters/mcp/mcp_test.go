@@ -12,7 +12,7 @@ import (
 )
 
 func catalogue() []llm.Tool {
-	echo := llm.NewRawTool("get_pod_metrics", "Pod metrics", json.RawMessage(`{"type":"object","properties":{"namespace":{"type":"string"}}}`),
+	echo := llm.NewRawTool("get_optimization_report", "Pod metrics", json.RawMessage(`{"type":"object","properties":{"namespace":{"type":"string"}}}`),
 		func(ctx context.Context, in json.RawMessage) (string, error) {
 			tok, _ := tools.CallerToken(ctx)
 			return "input=" + string(in) + " caller=" + tok, nil
@@ -50,7 +50,7 @@ func TestServeAndConsumeCatalogue(t *testing.T) {
 	if len(got) != 2 || byName["platform__drain_node_action"] != nil {
 		t.Fatalf("served tools: %v", keys(byName))
 	}
-	pods := byName["platform__get_pod_metrics"]
+	pods := byName["platform__get_optimization_report"]
 	if pods == nil || pods.Effect() != llm.EffectReadOnly || !strings.HasPrefix(pods.Spec().Description, "[platform] ") {
 		t.Fatalf("pods tool %+v", pods)
 	}

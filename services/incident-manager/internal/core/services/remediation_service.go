@@ -69,13 +69,43 @@ func (s *RemediationService) List(ctx context.Context, inc *domain.Incident) ([]
 		return nil, err
 	}
 	if len(existing) > 0 || inc.Status == domain.StatusResolved {
-		return nonNil(existing), nil
+		return nonNil(s.closeMadeElsewhere(ctx, inc, existing)), nil
 	}
 	if err := s.propose(ctx, inc); err != nil {
 		return nil, err
 	}
 	existing, err = s.fixes.ListRemediations(ctx, inc.ID)
 	return nonNil(existing), err
+}
+
+// closeMadeElsewhere withdraws a proposed rollback once the app already runs
+// the version it goes back to, because someone rolled it back another way (an
+// agent's proposal, or the app's own page).
+func (s *RemediationService) closeMadeElsewhere(ctx context.Context, inc *domain.Incident, fixes []domain.Remediation) []domain.Remediation {
+	for i := range fixes {
+		rm := &fixes[i]
+		if rm.Kind != domain.RemediationRollback || rm.Status != domain.RemediationProposed || inc.Status == domain.StatusResolved {
+			continue
+		}
+		revs, err := s.platform.ListRevisions(ctx, inc.TenantID, inc.AppID)
+		if err != nil {
+			return fixes // still worth showing
+		}
+		for _, r := range revs.Revisions {
+			if !r.IsCurrent || r.Image != rm.TargetImage {
+				continue
+			}
+			done, now := *rm, s.now().UTC()
+			done.Status, done.DecidedBy, done.DecidedAt = domain.RemediationRejected, "system", &now
+			done.Reason = fmt.Sprintf("%s already runs %s", inc.AppName, versionLabel(rm.TargetImage))
+			if s.transition(ctx, &done, domain.RemediationProposed) == nil {
+				*rm = done
+				_ = s.event(ctx, inc.ID, "fix_rejected", "Not needed any more: "+rm.Title+" ("+rm.Reason+")", "system", rm)
+			}
+			break
+		}
+	}
+	return fixes
 }
 
 func nonNil(r []domain.Remediation) []domain.Remediation {
@@ -95,7 +125,7 @@ func (s *RemediationService) propose(ctx context.Context, inc *domain.Incident) 
 		return err
 	}
 	ranked := 0
-	if rm := s.rollbackProposal(ctx, inc, revs); rm != nil {
+	if rm := s.rollbackProposal(ctx, inc, revs, predicted(events)); rm != nil {
 		rm.Rank = ranked
 		ranked++
 		if err := s.saveProposal(ctx, rm); err != nil {
@@ -123,7 +153,7 @@ func (s *RemediationService) saveProposal(ctx context.Context, rm *domain.Remedi
 
 // rollbackProposal suggests going back to the version that ran before the
 // latest deploy in the suspect window.
-func (s *RemediationService) rollbackProposal(ctx context.Context, inc *domain.Incident, revs *ports.AppRevisions) *domain.Remediation {
+func (s *RemediationService) rollbackProposal(ctx context.Context, inc *domain.Incident, revs *ports.AppRevisions, predicted bool) *domain.Remediation {
 	changes, err := s.apps.ListAppChanges(ctx, inc.AppID, inc.CreatedAt.Add(-suspectWindow), inc.CreatedAt)
 	if err != nil {
 		return nil
@@ -179,12 +209,17 @@ func (s *RemediationService) rollbackProposal(ctx context.Context, inc *domain.I
 		who = " by " + suspect.ActorEmail
 	}
 	minutes := int(inc.CreatedAt.Sub(suspect.OccurredAt).Minutes())
+	rationale := fmt.Sprintf("%s started failing %s after %s was deployed%s. %s is the version that ran before that deploy.",
+		inc.AppName, minutesLabel(minutes), versionLabel(suspect.Image), who, versionLabel(target.Image))
+	if predicted {
+		rationale = fmt.Sprintf("%s hasn't failed yet. The warning came %s after %s was deployed%s. %s is the version that ran before that deploy.",
+			inc.AppName, minutesLabel(minutes), versionLabel(suspect.Image), who, versionLabel(target.Image))
+	}
 	return &domain.Remediation{
 		ID: uuid.NewString(), IncidentID: inc.ID, AppID: inc.AppID, TenantID: inc.TenantID,
 		Kind: domain.RemediationRollback, Status: domain.RemediationProposed,
-		Title: fmt.Sprintf("Roll %s back to %s", inc.AppName, versionLabel(target.Image)),
-		Rationale: fmt.Sprintf("%s started failing %s after %s was deployed%s. %s is the version that ran before that deploy.",
-			inc.AppName, minutesLabel(minutes), versionLabel(suspect.Image), who, versionLabel(target.Image)),
+		Title:          fmt.Sprintf("Roll %s back to %s", inc.AppName, versionLabel(target.Image)),
+		Rationale:      rationale,
 		TargetRevision: target.Revision, TargetImage: target.Image,
 		BlastRadius: br,
 		Evidence: append(append([]domain.Evidence{}, inc.SummaryEvidence...), domain.Evidence{
@@ -483,6 +518,17 @@ func (s *RemediationService) event(ctx context.Context, incidentID, kind, msg, a
 		Metadata:   map[string]interface{}{"remediation_id": rm.ID, "kind": string(rm.Kind), "status": string(rm.Status)},
 		OccurredAt: s.now().UTC(),
 	})
+}
+
+// predicted is whether the app was still working when the incident opened:
+// its first signal is a forecast.
+func predicted(events []domain.IncidentEvent) bool {
+	for _, e := range events {
+		if e.EventType == "signal" {
+			return e.Metadata["kind"] == signalMemoryForecast
+		}
+	}
+	return false
 }
 
 func ranOutOfMemory(events []domain.IncidentEvent) bool {

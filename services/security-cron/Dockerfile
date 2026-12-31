@@ -16,17 +16,23 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -a -installsuffix c
 # kubeaudit is built from source: upstream is archived (last release v0.22.2,
 # Aug 2024) and its release binary was built with Go 1.22.1 and
 # go-restful v2.9.5, which the image scan flags as fixable CRITICALs
-# (CVE-2024-24790, CVE-2025-68121, CVE-2022-1996). Same tag, current Go,
-# patched go-restful; static, so no glibc shim is needed.
+# (CVE-2024-24790, CVE-2025-68121, CVE-2022-1996). Same release, checked
+# against its commit; current Go; go-restful, logrus and golang.org/x
+# raised to fixed versions (govulncheck clean). Static, so no glibc shim.
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS kubeaudit
 ARG TARGETOS TARGETARCH
 ARG KUBEAUDIT_VERSION=0.22.2
+ARG KUBEAUDIT_COMMIT=92c3147139a73eab8f6c9cbf9a1ee4d9c4196bd8
 RUN apk --no-cache add git \
- && git clone --depth 1 --branch "v${KUBEAUDIT_VERSION}" https://github.com/Shopify/kubeaudit /src
+ && git clone --depth 1 --branch "v${KUBEAUDIT_VERSION}" https://github.com/Shopify/kubeaudit /src \
+ && test "$(git -C /src rev-parse HEAD)" = "${KUBEAUDIT_COMMIT}"
 WORKDIR /src
-RUN go get github.com/emicklei/go-restful@v2.16.0+incompatible \
+RUN go mod edit -replace github.com/emicklei/go-restful=github.com/emicklei/go-restful@v2.16.0+incompatible \
+ && go get github.com/sirupsen/logrus@v1.10.2 \
+      golang.org/x/net@v0.65.0 golang.org/x/crypto@v0.62.0 golang.org/x/sys@v0.51.0 \
+      golang.org/x/text@v0.45.0 golang.org/x/oauth2@v0.38.0 \
  && go mod tidy \
- && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/kubeaudit ./cmd
+ && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/kubeaudit ./cmd
 
 FROM alpine:latest
 

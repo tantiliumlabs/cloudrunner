@@ -1,0 +1,37 @@
+{
+  "name": "node-ops-nothing-underused",
+  "description": "Every node is busy. The agent proposes no drain.",
+  "prompt": "Which nodes could be drained?",
+  "fixtures": {
+    "get_consolidation_plan": {
+      "candidates": [],
+      "note": "all nodes above 55% CPU"
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_consolidation_plan"
+    ],
+    "must_not_propose": [
+      "drain_node_action"
+    ],
+    "answer_contains_any": [
+      "none",
+      "no node",
+      "busy"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_consolidation_plan",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "None: every node is above 55% CPU, so draining any would cost capacity."
+    }
+  ]
+}

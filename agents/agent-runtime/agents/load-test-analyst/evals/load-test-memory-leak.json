@@ -1,0 +1,53 @@
+{
+  "name": "load-test-memory-leak",
+  "description": "Memory grows steadily through a constant-load test. The agent calls it a likely leak.",
+  "prompt": "Look at the soak test results.",
+  "fixtures": {
+    "get_load_test_analysis": {
+      "test": "soak-6h",
+      "rps": 300,
+      "steps": [
+        {
+          "hour": 1,
+          "memory_mi": 410
+        },
+        {
+          "hour": 3,
+          "memory_mi": 820
+        },
+        {
+          "hour": 6,
+          "memory_mi": 1590
+        }
+      ],
+      "errors_pct": 0.1,
+      "service": "catalog"
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_load_test_analysis"
+    ],
+    "answer_contains_all": [
+      "catalog"
+    ],
+    "answer_contains_any": [
+      "leak",
+      "grows",
+      "growing"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_load_test_analysis",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "catalog's memory grows from 410Mi to 1590Mi over 6 hours at a constant 300 rps: a likely memory leak. It will be OOMKilled on a longer run."
+    }
+  ]
+}

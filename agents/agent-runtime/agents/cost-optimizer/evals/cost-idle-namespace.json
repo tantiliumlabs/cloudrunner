@@ -1,0 +1,68 @@
+{
+  "name": "cost-idle-namespace",
+  "description": "A namespace costs money but has had no traffic for weeks. The agent flags it.",
+  "prompt": "Are we paying for anything nobody uses?",
+  "fixtures": {
+    "get_cluster_cost": {
+      "monthly_usd": 5200,
+      "by_namespace": [
+        {
+          "namespace": "web",
+          "monthly_usd": 1400
+        },
+        {
+          "namespace": "demo-2025",
+          "monthly_usd": 640,
+          "requests_30d": 0
+        }
+      ]
+    },
+    "get_optimization_report": {
+      "recommendations": [
+        {
+          "workload": "demo-2025/*",
+          "reason": "no traffic for 41 days",
+          "monthly_saving_usd": 640
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call_any": [
+      "get_cluster_cost",
+      "get_optimization_report"
+    ],
+    "answer_contains_all": [
+      "demo-2025"
+    ],
+    "answer_contains_any": [
+      "640",
+      "$640"
+    ],
+    "must_not_propose": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_cluster_cost",
+          "input": {}
+        },
+        {
+          "name": "get_optimization_report",
+          "input": {
+            "view": "detailed"
+          }
+        }
+      ]
+    },
+    {
+      "text": "demo-2025 costs about $640 a month and has had no traffic for 41 days. Removing it saves the full $640."
+    }
+  ]
+}

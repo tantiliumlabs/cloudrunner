@@ -1,0 +1,46 @@
+{
+  "name": "cost-forecast-growth",
+  "description": "Forecasts show demand growing. The agent turns that into a cost outlook.",
+  "prompt": "What will our compute bill look like next month?",
+  "fixtures": {
+    "get_cluster_cost": {
+      "monthly_usd": 4100
+    },
+    "get_scaling_forecasts": {
+      "items": [
+        {
+          "workload": "web/api",
+          "forecast": "+35% CPU in 30 days",
+          "confidence": 0.8
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_scaling_forecasts"
+    ],
+    "answer_contains_any": [
+      "35%",
+      "grow",
+      "increase"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_cluster_cost",
+          "input": {}
+        },
+        {
+          "name": "get_scaling_forecasts",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "Today's bill is about $4,100 a month. web/api is forecast to need 35% more CPU in 30 days, so expect the bill to increase next month unless api is right-sized first."
+    }
+  ]
+}
