@@ -2699,7 +2699,7 @@ const docTemplate = `{
                 },
                 "prefix": {
                     "type": "string",
-                    "example": "sk_live_"
+                    "example": "kop_example_"
                 },
                 "scopes": {
                     "type": "array",
@@ -2749,11 +2749,11 @@ const docTemplate = `{
                 },
                 "key": {
                     "type": "string",
-                    "example": "sk_live_51HqB2eLKz8..."
+                    "example": "kop_example_0000000000000000"
                 },
                 "prefix": {
                     "type": "string",
-                    "example": "sk_live_"
+                    "example": "kop_example_"
                 }
             }
         },
