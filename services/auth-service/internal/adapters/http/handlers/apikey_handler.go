@@ -29,8 +29,8 @@ type CreateAPIKeyRequest struct {
 
 // CreateAPIKeyResponse represents the API key creation response
 type CreateAPIKeyResponse struct {
-	Key    string    `json:"key" example:"sk_live_51HqB2eLKz8..."`
-	Prefix string    `json:"prefix" example:"sk_live_"`
+	Key    string    `json:"key" example:"kop_example_0000000000000000"`
+	Prefix string    `json:"prefix" example:"kop_example_"`
 	ID     uuid.UUID `json:"id" example:"123e4567-e89b-12d3-a456-426614174000"`
 }
 
@@ -38,7 +38,7 @@ type CreateAPIKeyResponse struct {
 type APIKeyDTO struct {
 	ID         uuid.UUID  `json:"id" example:"123e4567-e89b-12d3-a456-426614174000"`
 	Name       string     `json:"name" example:"Production API Key"`
-	Prefix     string     `json:"prefix" example:"sk_live_"`
+	Prefix     string     `json:"prefix" example:"kop_example_"`
 	Scopes     []string   `json:"scopes" example:"read:users,write:users"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`

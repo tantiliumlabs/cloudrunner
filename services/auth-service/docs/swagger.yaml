@@ -108,7 +108,7 @@ definitions:
         example: Production API Key
         type: string
       prefix:
-        example: sk_live_
+        example: kop_example_
         type: string
       scopes:
         example:
@@ -143,10 +143,10 @@ definitions:
         example: 123e4567-e89b-12d3-a456-426614174000
         type: string
       key:
-        example: sk_live_51HqB2eLKz8...
+        example: kop_example_0000000000000000
         type: string
       prefix:
-        example: sk_live_
+        example: kop_example_
         type: string
     type: object
   handlers.ErrorResponse:
