@@ -12,6 +12,9 @@ const (
 	AlertCPU        AlertKind = "cpu"         // % of the CPU limit
 	AlertMemory     AlertKind = "memory"      // % of the memory limit
 	AlertRestarts   AlertKind = "restarts"    // container restarts in the window
+	// AlertMemoryForecast fires before memory runs out: its threshold is how
+	// many minutes ahead to warn.
+	AlertMemoryForecast AlertKind = "memory_forecast"
 )
 
 const (

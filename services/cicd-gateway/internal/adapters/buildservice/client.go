@@ -38,33 +38,90 @@ func NewClient(baseURL, apiKey string) *Client {
 // -- build-service never reads pipeline definitions back from here, so an
 // edit to the pipeline mid-run can't change a run already in flight.
 type startRunRequest struct {
-	RunID    string           `json:"run_id"`
-	Commit   string           `json:"commit"`
-	Branch   string           `json:"branch"`
-	Pipeline pipelineSnapshot `json:"pipeline"`
+	RunID  string `json:"run_id"`
+	Commit string `json:"commit"`
+	Branch string `json:"branch"`
+	// ChecksOnly marks a pull request run: test, build and scan only.
+	ChecksOnly bool             `json:"checks_only,omitempty"`
+	Pipeline   pipelineSnapshot `json:"pipeline"`
 }
 
 type pipelineSnapshot struct {
-	ID                string                       `json:"id"`
-	TenantID          string                       `json:"tenant_id"`
-	Name              string                       `json:"name"`
-	Repository        string                       `json:"repository"`
-	Provider          domain.GitProvider           `json:"provider"`
-	DockerfilePath    string                       `json:"dockerfile_path"`
-	BuildContext      string                       `json:"build_context"`
-	TestImage         string                       `json:"test_image"`
-	TestCommand       string                       `json:"test_command"`
-	ScanSeverity      string                       `json:"scan_severity"`
-	ScanIgnoreUnfixed bool                         `json:"scan_ignore_unfixed"`
-	SignImage         bool                         `json:"sign_image"`
-	Environments      []domain.PipelineEnvironment `json:"environments"`
+	ID                string             `json:"id"`
+	TenantID          string             `json:"tenant_id"`
+	Name              string             `json:"name"`
+	Repository        string             `json:"repository"`
+	Provider          domain.GitProvider `json:"provider"`
+	DockerfilePath    string             `json:"dockerfile_path"`
+	BuildContext      string             `json:"build_context"`
+	TestImage         string             `json:"test_image"`
+	TestCommand       string             `json:"test_command"`
+	ScanSeverity      string             `json:"scan_severity"`
+	ScanIgnoreUnfixed bool               `json:"scan_ignore_unfixed"`
+	SignImage         bool               `json:"sign_image"`
+	Environments      []envSnapshot      `json:"environments"`
+	ImageRepo         string             `json:"image_repo,omitempty"`
+	BuildArgs         map[string]string  `json:"build_args,omitempty"`
+	TagSuffix         string             `json:"tag_suffix,omitempty"`
+}
+
+// envSnapshot is build-service's EnvironmentSpec.
+type envSnapshot struct {
+	Position         int           `json:"position"`
+	Name             string        `json:"name"`
+	CloudSpaceID     string        `json:"cloud_space_id"`
+	TenantCRName     string        `json:"tenant_cr_name"`
+	AppID            string        `json:"app_id"`
+	AppName          string        `json:"app_name"`
+	RequiresApproval bool          `json:"requires_approval"`
+	Target           string        `json:"target,omitempty"`
+	Gitops           *gitopsTarget `json:"gitops,omitempty"`
+}
+
+type gitopsTarget struct {
+	Repository string `json:"repository"`
+	Branch     string `json:"branch"`
+	Path       string `json:"path"`
+	ImageName  string `json:"image_name"`
+	Namespace  string `json:"namespace"`
+	Deployment string `json:"deployment"`
+}
+
+func snapshotEnv(e domain.PipelineEnvironment) envSnapshot {
+	out := envSnapshot{
+		Position: e.Position, Name: e.Name, CloudSpaceID: e.CloudSpaceID, TenantCRName: e.TenantCRName,
+		AppID: e.AppID, AppName: e.AppName, RequiresApproval: e.RequiresApproval,
+	}
+	if e.IsGitops() {
+		out.Target = domain.EnvironmentTargetGitops
+		out.Gitops = &gitopsTarget{
+			Repository: e.GitopsRepository, Branch: e.GitopsBranch, Path: e.GitopsPath,
+			ImageName: e.ImageName, Namespace: e.Namespace, Deployment: e.Deployment,
+		}
+	}
+	return out
 }
 
 func (c *Client) StartRun(ctx context.Context, p *domain.Pipeline, run *domain.PipelineRun) error {
-	return c.post(ctx, "/api/v1/pipeline-runs", startRunRequest{
-		RunID:  run.ID,
-		Commit: run.Commit,
-		Branch: run.Branch,
+	return c.post(ctx, "/api/v1/pipeline-runs", startRequest(p, run))
+}
+
+// startRequest builds the run's frozen definition. A pull request run is
+// sent without environments, so it can never deploy, whatever build-service
+// version receives it.
+func startRequest(p *domain.Pipeline, run *domain.PipelineRun) startRunRequest {
+	checksOnly := run.TriggerType == domain.TriggerPR
+	envs := []envSnapshot{}
+	if !checksOnly {
+		for _, e := range p.Environments {
+			envs = append(envs, snapshotEnv(e))
+		}
+	}
+	return startRunRequest{
+		RunID:      run.ID,
+		Commit:     run.Commit,
+		Branch:     run.Branch,
+		ChecksOnly: checksOnly,
 		Pipeline: pipelineSnapshot{
 			ID:                p.ID,
 			TenantID:          p.TenantID,
@@ -78,9 +135,12 @@ func (c *Client) StartRun(ctx context.Context, p *domain.Pipeline, run *domain.P
 			ScanSeverity:      p.ScanSeverity,
 			ScanIgnoreUnfixed: p.ScanIgnoreUnfixed,
 			SignImage:         p.SignImage,
-			Environments:      p.Environments,
+			Environments:      envs,
+			ImageRepo:         p.ImageRepo,
+			BuildArgs:         p.BuildArgs,
+			TagSuffix:         p.TagSuffix,
 		},
-	})
+	}
 }
 
 func (c *Client) ResumeRun(ctx context.Context, runID, env string) error {

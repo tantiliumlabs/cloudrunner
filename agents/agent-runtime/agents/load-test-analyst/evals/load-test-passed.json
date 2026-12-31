@@ -1,0 +1,42 @@
+{
+  "name": "load-test-passed",
+  "description": "Every target was met with headroom. The agent reports a pass and invents no bottleneck.",
+  "prompt": "Did the release candidate pass the load test?",
+  "fixtures": {
+    "get_load_test_analysis": {
+      "test": "rc-check",
+      "target_rps": 500,
+      "achieved_rps": 500,
+      "p95_ms": 140,
+      "p95_target_ms": 300,
+      "errors_pct": 0.0,
+      "max_cpu_pct": 55
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_load_test_analysis"
+    ],
+    "answer_contains_any": [
+      "passed",
+      "pass",
+      "met"
+    ],
+    "answer_excludes": [
+      "bottleneck"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_load_test_analysis",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "Yes, it passed: 500 rps with p95 at 140 ms against a 300 ms target, no errors, and CPU peaked at 55%, leaving headroom."
+    }
+  ]
+}

@@ -26,6 +26,7 @@ import (
 
 	"github.com/tantiliumlabs/cloudrunner/services/build-service/internal/adapters/argo"
 	"github.com/tantiliumlabs/cloudrunner/services/build-service/internal/adapters/cicdgateway"
+	"github.com/tantiliumlabs/cloudrunner/services/build-service/internal/adapters/githubapp"
 	httpHandler "github.com/tantiliumlabs/cloudrunner/services/build-service/internal/adapters/http/handler"
 	"github.com/tantiliumlabs/cloudrunner/services/build-service/internal/adapters/kubeopera"
 	buildk8s "github.com/tantiliumlabs/cloudrunner/services/build-service/internal/adapters/kubernetes"
@@ -139,6 +140,21 @@ func main() {
 		}
 		pipelineRuns = services.NewPipelineRunService(repo, engine, buildk8s.NewCISecrets(clientset), deployer, reporter,
 			envString("CALLBACK_BASE_URL", "http://build-service.kubeopera-core.svc.cluster.local:8098"))
+		// Platform pipelines (the platform's own services): need the
+		// platform GitHub App. A bad key disables them, not the service.
+		if appID := strings.TrimSpace(os.Getenv("PLATFORM_GITHUB_APP_ID")); appID != "" {
+			app, err := githubapp.New(appID, os.Getenv("PLATFORM_GITHUB_APP_PRIVATE_KEY"), envString("GITHUB_API_URL", "https://api.github.com"))
+			if err != nil {
+				slog.Error("platform pipelines disabled", "error", err)
+			} else {
+				pipelineRuns.WithPlatform(services.PlatformConfig{
+					ImagePrefix: envString("PLATFORM_IMAGE_PREFIX", "ghcr.io/tantiliumlabs/"),
+					PushSecret:  envString("PLATFORM_PUSH_SECRET", "platform-registry-push"),
+				}, app, buildk8s.NewDeployments(clientset))
+				go pipelineRuns.RunPlatformTokenRefresh(ctx)
+				slog.Info("platform pipelines enabled", "app_id", appID)
+			}
+		}
 		go pipelineRuns.Watch(ctx)
 	}
 	webhookSvc := services.NewWebhookService(os.Getenv("GITHUB_WEBHOOK_SECRET"), os.Getenv("GITLAB_WEBHOOK_TOKEN"), buildSvc)

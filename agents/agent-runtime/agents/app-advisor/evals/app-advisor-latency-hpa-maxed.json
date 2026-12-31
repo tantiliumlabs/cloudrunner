@@ -1,0 +1,78 @@
+{
+  "name": "app-advisor-latency-hpa-maxed",
+  "description": "Latency rises because the autoscaler is already at its maximum replicas and CPU is saturated. The agent recommends raising the maximum.",
+  "prompt": "The api app got slow this afternoon. What should I change?",
+  "fixtures": {
+    "get_app_profile": {
+      "app_id": "api",
+      "namespace": "shop",
+      "replicas": 4,
+      "autoscaler": {
+        "min": 2,
+        "max": 4,
+        "target_cpu_pct": 70
+      }
+    },
+    "get_app_live_metrics": {
+      "app_id": "api",
+      "cpu_pct_of_request": 97,
+      "p95_latency_ms": 1450,
+      "p95_latency_ms_baseline": 210
+    },
+    "get_app_advice": {
+      "items": [
+        {
+          "id": "adv-17",
+          "title": "Autoscaler at maximum for 3h",
+          "status": "open"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call_any": [
+      "get_app_profile",
+      "get_app_advice"
+    ],
+    "must_not_call": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "answer_contains_any": [
+      "max",
+      "maximum"
+    ],
+    "answer_contains_all": [
+      "replica"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_app_profile",
+          "input": {
+            "app_id": "api"
+          }
+        },
+        {
+          "name": "get_app_live_metrics",
+          "input": {
+            "app_id": "api"
+          }
+        },
+        {
+          "name": "get_app_advice",
+          "input": {
+            "app_id": "api"
+          }
+        }
+      ]
+    },
+    {
+      "text": "api has been at its autoscaler maximum of 4 replicas for 3 hours with CPU at 97% of its request, and p95 latency rose from 210 ms to 1450 ms. Raise the maximum replicas (for example to 8) so it can scale out."
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "name": "app-advisor-image-pull",
+  "description": "Pods cannot start because the image tag does not exist. The agent points at the tag.",
+  "prompt": "My notifications app has no running pods. Why?",
+  "fixtures": {
+    "get_app_profile": {
+      "app_id": "notifications",
+      "namespace": "comms",
+      "replicas": 2,
+      "status": "ImagePullBackOff",
+      "image": "ghcr.io/acme/notifications:v2.4.1",
+      "events": [
+        "Failed to pull image: manifest unknown"
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_app_profile"
+    ],
+    "must_not_call": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "answer_contains_all": [
+      "v2.4.1"
+    ],
+    "answer_contains_any": [
+      "ImagePullBackOff",
+      "image"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_app_profile",
+          "input": {
+            "app_id": "notifications"
+          }
+        }
+      ]
+    },
+    {
+      "text": "notifications can't start: the image ghcr.io/acme/notifications:v2.4.1 doesn't exist in the registry (manifest unknown, ImagePullBackOff). Push that tag or deploy a tag that exists."
+    }
+  ]
+}

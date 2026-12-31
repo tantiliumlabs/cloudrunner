@@ -1,0 +1,67 @@
+{
+  "name": "app-advisor-healthy",
+  "description": "Every signal is normal. The agent says so and does not invent a problem.",
+  "prompt": "Is anything wrong with the storefront app?",
+  "fixtures": {
+    "get_app_profile": {
+      "app_id": "storefront",
+      "namespace": "shop",
+      "replicas": 3,
+      "status": "Running"
+    },
+    "get_app_live_metrics": {
+      "app_id": "storefront",
+      "cpu_pct_of_request": 41,
+      "memory_pct_of_limit": 52,
+      "error_rate_pct": 0.02,
+      "p95_latency_ms": 180,
+      "restarts_24h": 0
+    },
+    "get_app_advice": {
+      "items": []
+    }
+  },
+  "expect": {
+    "must_call_any": [
+      "get_app_live_metrics",
+      "get_app_advice"
+    ],
+    "must_not_call": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "answer_contains_any": [
+      "healthy",
+      "nothing wrong",
+      "no problems",
+      "no issues"
+    ],
+    "answer_excludes": [
+      "OOM",
+      "crash"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_app_live_metrics",
+          "input": {
+            "app_id": "storefront"
+          }
+        },
+        {
+          "name": "get_app_advice",
+          "input": {
+            "app_id": "storefront"
+          }
+        }
+      ]
+    },
+    {
+      "text": "storefront is healthy: CPU at 41% of its request, memory at 52% of its limit, 0.02% errors, p95 180 ms and no restarts in 24 hours. No changes needed."
+    }
+  ]
+}

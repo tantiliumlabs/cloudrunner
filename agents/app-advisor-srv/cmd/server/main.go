@@ -21,7 +21,6 @@ import (
 	metricsv1beta1 "k8s.io/metrics/pkg/client/clientset/versioned"
 
 	claudeai "github.com/tantiliumlabs/cloudrunner/agents/app-advisor-srv/internal/adapters/ai"
-	"github.com/tantiliumlabs/cloudrunner/agents/app-advisor-srv/internal/adapters/aicredential"
 	"github.com/tantiliumlabs/cloudrunner/agents/app-advisor-srv/internal/adapters/discovery"
 	httphandler "github.com/tantiliumlabs/cloudrunner/agents/app-advisor-srv/internal/adapters/http/handler"
 	authMiddleware "github.com/tantiliumlabs/cloudrunner/agents/app-advisor-srv/internal/adapters/http/middleware"
@@ -92,20 +91,12 @@ func main() {
 		repo = pgrepo.New(db)
 	}
 
-	aiCred := aicredential.New(
-		envOrDefault("AUTH_SERVICE_BASE_URL", ""),
-		os.Getenv("AI_CREDENTIAL_INTERNAL_API_KEY"),
-		tenantID,
-	)
-	if !aiCred.Configured() {
-		slog.Warn("AUTH_SERVICE_BASE_URL/AI_CREDENTIAL_INTERNAL_API_KEY not set — AI features will fail if invoked")
-	}
 	gateway, err := llm.NewRouterFromEnv()
 	if err != nil {
 		slog.Error("init model gateway", "err", err)
 		os.Exit(1)
 	}
-	advisor := claudeai.NewClaudeAdvisor(gateway, aiCred)
+	advisor := claudeai.NewClaudeAdvisor(gateway, tenantID)
 	liveFetcher := live.New(k8sClient, metricsClient)
 
 	// ─── Services ─────────────────────────────────────────────────────────────

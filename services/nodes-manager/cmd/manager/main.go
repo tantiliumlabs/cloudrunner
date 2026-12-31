@@ -30,7 +30,11 @@ import (
 	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/kubernetes/nodes"
 	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/messaging/rabbitmq"
 	awsnodegroups "github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/nodegroups/aws"
-	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/nodegroups/unsupported"
+	azurenodegroups "github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/nodegroups/azure"
+	gcpnodegroups "github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/nodegroups/gcp"
+	awsprices "github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/prices/aws"
+	azureprices "github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/prices/azure"
+	gcpprices "github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/prices/gcp"
 	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/adapters/repository/postgres"
 	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/domain/entity"
 	"github.com/tantiliumlabs/cloudrunner/services/nodes-manager/internal/domain/port"
@@ -336,8 +340,8 @@ func buildNodeManagement(k8sClient *k8sadapter.Client, db *bun.DB, dbReady func(
 	actions := postgres.NewNodeActionRepository(db, dbReady)
 	groups := usecase.NewNodeGroupService([]port.NodeGroupProvider{
 		awsnodegroups.New(awsRegion),
-		unsupported.New("gcp", "GCP managed instance groups are not supported yet"),
-		unsupported.New("azure", "Azure VM scale sets are not supported yet"),
+		gcpnodegroups.New(os.Getenv("GCP_PROJECT_ID")),
+		azurenodegroups.New(os.Getenv("AZURE_SUBSCRIPTION_ID")),
 	}, envInt("NODEGROUP_MAX_CEILING", 10), actions, log)
 
 	settings := usecase.DefaultDrainSettings()
@@ -349,6 +353,7 @@ func buildNodeManagement(k8sClient *k8sadapter.Client, db *bun.DB, dbReady func(
 		WithSelf(self)
 
 	autopilot := startAutopilot(reg, groups, actions, self, elector, log)
+	go endExpiredHolds(reg, elector, log)
 	// Close drains a restart cut off, once the database is reachable.
 	go func() {
 		for {
@@ -367,8 +372,29 @@ func buildNodeManagement(k8sClient *k8sadapter.Client, db *bun.DB, dbReady func(
 		zap.Int("clusters", len(reg.List())), zap.String("aws_region", awsRegion),
 		zap.Int("nodegroup_ceiling", groups.Ceiling()))
 	return &handler.NodeManagement{
-		Clusters: reg, Groups: groups, Drains: drains, Actions: actions, Autopilot: autopilot,
+		Clusters: reg, Groups: groups, Drains: drains, Actions: actions, Autopilot: autopilot, Prices: prices(log),
 		HostClusterTag: os.Getenv("NODEGROUP_CLUSTER_TAG"),
+	}
+}
+
+// endExpiredHolds lets the Cluster Autoscaler remove nodes again once a
+// hold (PUT /capacity/.../holds) has run out. Karpenter's holds end by
+// themselves; the autoscaler's annotation doesn't.
+func endExpiredHolds(reg *clusters.Registry, elector *leader.Elector, log *zap.Logger) {
+	for range time.Tick(5 * time.Minute) {
+		if !elector.Leading() {
+			continue
+		}
+		for _, c := range reg.List() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			released, err := nodes.NewInspector(c.Kube, c.Metrics).ReleaseExpiredHolds(ctx, time.Now())
+			cancel()
+			if err != nil {
+				log.Debug("ending expired holds failed", zap.String("cluster", c.ID), zap.Error(err))
+			} else if released {
+				log.Info("expired scale-down hold ended", zap.String("cluster", c.ID))
+			}
+		}
 	}
 }
 
@@ -485,4 +511,14 @@ func envInt(key string, def int) int {
 		return v
 	}
 	return def
+}
+
+// prices looks node prices up in each cloud's public price list, unless
+// NODE_PRICES is false.
+func prices(log *zap.Logger) *usecase.Prices {
+	if on, err := strconv.ParseBool(envOr("NODE_PRICES", "true")); err == nil && !on {
+		log.Info("node prices off")
+		return nil
+	}
+	return usecase.NewPrices(awsprices.New(), azureprices.New(), gcpprices.New())
 }

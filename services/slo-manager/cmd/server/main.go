@@ -74,7 +74,7 @@ func main() {
 			From:     strings.TrimSpace(os.Getenv("SMTP_FROM")),
 		}
 		if base := strings.TrimSpace(os.Getenv("XENIA_BASE_URL")); base != "" {
-			oncall = append(oncall, notify.Email{BaseURL: base, To: to})
+			oncall = append(oncall, notify.Email{BaseURL: base, APIKey: os.Getenv("XENIA_API_KEY"), To: to})
 		} else if smtpCfg.Enabled() {
 			oncall = append(oncall, notify.SMTPEmail{Sender: smtpmail.New(smtpCfg), To: to})
 		}

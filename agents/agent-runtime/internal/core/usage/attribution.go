@@ -15,6 +15,10 @@ type Attribution struct {
 	// HostKey is true when the call uses the platform's shared Anthropic key,
 	// whose per-tenant quota auth-service keeps.
 	HostKey bool
+	// RunMaxCostUSD and RunMaxTokens are the run's limits, which the
+	// gateway enforces too; 0 means none.
+	RunMaxCostUSD float64
+	RunMaxTokens  int64
 }
 
 type attributionKey struct{}

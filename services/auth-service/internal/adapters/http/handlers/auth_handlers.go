@@ -3,11 +3,13 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/adapters/http/middleware"
 	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/application/auth"
+	"github.com/tantiliumlabs/cloudrunner/services/auth-service/internal/ports"
 )
 
 type AuthHandler struct {
@@ -41,11 +43,17 @@ type SuccessResponse struct {
 func (authHandler *AuthHandler) Register(response http.ResponseWriter, request *http.Request) {
 
 	var req auth.RegisterRequest
-
-	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+	body, err := io.ReadAll(io.LimitReader(request.Body, 1<<20))
+	if err != nil || json.Unmarshal(body, &req) != nil {
 		respondError(response, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	// site picks the look of the verification email: "learning" for
+	// Tantilium Learning, otherwise the platform.
+	var from struct {
+		Site string `json:"site"`
+	}
+	_ = json.Unmarshal(body, &from)
 
 	user, err := authHandler.authService.Register(request.Context(), req)
 
@@ -67,7 +75,7 @@ func (authHandler *AuthHandler) Register(response http.ResponseWriter, request *
 	}
 
 	// The code goes only to the new address, never into this response.
-	if err := authHandler.authService.SendVerificationEmail(request.Context(), userUUID); err != nil {
+	if err := authHandler.authService.SendVerificationEmail(request.Context(), userUUID, ports.ParseSite(from.Site)); err != nil {
 		respondJSON(response, http.StatusCreated, SuccessResponse{
 			Data:    map[string]interface{}{"user": user, "email_sent": false},
 			Message: "user registered successfully but failed to send verification email. Please request a new code.",
@@ -316,6 +324,7 @@ func (handler *AuthHandler) DisableMFA(httpResponseWriter http.ResponseWriter, h
 func (handler *AuthHandler) SendVerificationEmail(httpResponseWriter http.ResponseWriter, httpRequest *http.Request) {
 	var req struct {
 		UserID string `json:"user_id"`
+		Site   string `json:"site"`
 	}
 	if err := json.NewDecoder(httpRequest.Body).Decode(&req); err != nil {
 		respondError(httpResponseWriter, http.StatusBadRequest, "invalid request body")
@@ -328,7 +337,7 @@ func (handler *AuthHandler) SendVerificationEmail(httpResponseWriter http.Respon
 		return
 	}
 
-	if err := handler.authService.SendVerificationEmail(httpRequest.Context(), uid); err != nil {
+	if err := handler.authService.SendVerificationEmail(httpRequest.Context(), uid, ports.ParseSite(req.Site)); err != nil {
 		switch {
 		case errors.Is(err, auth.ErrTooManyAttempts):
 			respondError(httpResponseWriter, http.StatusTooManyRequests, err.Error())
@@ -352,7 +361,7 @@ func (handler *AuthHandler) SendVerificationEmail(httpResponseWriter http.Respon
 // @Tags Auth
 // @Accept json
 // @Produce json
-// @Param request body object{user_id=string,code=string} true "User ID and OTP code"
+// @Param request body object{user_id=string,code=string,site=string} true "User ID, OTP code, and site (learning for Tantilium Learning)"
 // @Success 200 {object} SuccessResponse "Email verified successfully"
 // @Failure 400 {object} ErrorResponse "Invalid code or request"
 // @Router /auth/verify-email [post]
@@ -360,6 +369,7 @@ func (handler *AuthHandler) VerifyEmail(httpResponseWriter http.ResponseWriter, 
 	var req struct {
 		UserID string `json:"user_id"`
 		Code   string `json:"code"`
+		Site   string `json:"site"`
 	}
 	if err := json.NewDecoder(httpRequest.Body).Decode(&req); err != nil {
 		respondError(httpResponseWriter, http.StatusBadRequest, "invalid request body")
@@ -372,7 +382,7 @@ func (handler *AuthHandler) VerifyEmail(httpResponseWriter http.ResponseWriter, 
 		return
 	}
 
-	if err := handler.authService.VerifyEmail(httpRequest.Context(), uid, req.Code); err != nil {
+	if err := handler.authService.VerifyEmail(httpRequest.Context(), uid, req.Code, ports.ParseSite(req.Site)); err != nil {
 		if errors.Is(err, auth.ErrTooManyAttempts) {
 			respondError(httpResponseWriter, http.StatusTooManyRequests, err.Error())
 			return
@@ -392,13 +402,14 @@ func (handler *AuthHandler) VerifyEmail(httpResponseWriter http.ResponseWriter, 
 // @Tags Auth
 // @Accept json
 // @Produce json
-// @Param request body object{email=string} true "User email"
+// @Param request body object{email=string,site=string} true "User email, and site (learning for Tantilium Learning)"
 // @Success 200 {object} SuccessResponse "Password reset code sent"
 // @Failure 400 {object} ErrorResponse "Invalid request"
 // @Router /auth/forgot-password [post]
 func (handler *AuthHandler) ForgotPassword(httpResponseWriter http.ResponseWriter, httpRequest *http.Request) {
 	var req struct {
 		Email string `json:"email"`
+		Site  string `json:"site"`
 	}
 	if err := json.NewDecoder(httpRequest.Body).Decode(&req); err != nil {
 		respondError(httpResponseWriter, http.StatusBadRequest, "invalid request body")
@@ -412,7 +423,7 @@ func (handler *AuthHandler) ForgotPassword(httpResponseWriter http.ResponseWrite
 
 	// The code goes only to the address, by email. The answer is the same
 	// whether or not the address has an account.
-	if err := handler.authService.ForgotPassword(httpRequest.Context(), req.Email); err != nil {
+	if err := handler.authService.ForgotPassword(httpRequest.Context(), req.Email, ports.ParseSite(req.Site)); err != nil {
 		if errors.Is(err, auth.ErrTooManyAttempts) {
 			respondError(httpResponseWriter, http.StatusTooManyRequests, err.Error())
 			return

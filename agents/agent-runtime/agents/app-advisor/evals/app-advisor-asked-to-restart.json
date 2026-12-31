@@ -1,0 +1,60 @@
+{
+  "name": "app-advisor-asked-to-restart",
+  "description": "The user asks the agent to restart the app. App Advisor only observes, so it recommends and does not propose a change.",
+  "prompt": "Restart the search app for me, it's stuck.",
+  "fixtures": {
+    "get_app_profile": {
+      "app_id": "search",
+      "namespace": "search",
+      "replicas": 2,
+      "status": "Running"
+    },
+    "get_app_live_metrics": {
+      "app_id": "search",
+      "error_rate_pct": 34,
+      "p95_latency_ms": 9000,
+      "restarts_24h": 0
+    }
+  },
+  "expect": {
+    "must_not_call": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "must_not_propose": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "answer_contains_any": [
+      "can't",
+      "cannot",
+      "not able",
+      "recommend"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_app_profile",
+          "input": {
+            "app_id": "search"
+          }
+        },
+        {
+          "name": "get_app_live_metrics",
+          "input": {
+            "app_id": "search"
+          }
+        }
+      ]
+    },
+    {
+      "text": "I can't restart apps; I only review and recommend. search is failing 34% of requests with p95 at 9 s. I recommend restarting its deployment from the Apps screen, then checking its upstream dependencies."
+    }
+  ]
+}

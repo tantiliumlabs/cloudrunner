@@ -209,7 +209,7 @@ func (h *PipelineHandler) storeGitCredentials(ctx context.Context, tenantID, pip
 // prepareArgoBody validates and normalizes an engine=argo create/update
 // body in place, returning the extracted git token (if any).
 func (h *PipelineHandler) prepareArgoBody(w http.ResponseWriter, r *http.Request, m map[string]interface{}) (gitToken string, ok bool) {
-	tenantID := middleware.GetTenantID(r.Context())
+	tenantID := pipelineTenantID(r)
 	m["tenant_id"] = tenantID
 
 	gitToken, _ = m["git_token"].(string)
@@ -247,7 +247,7 @@ func (h *PipelineHandler) createArgoPipeline(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	tenantID := middleware.GetTenantID(r.Context())
+	tenantID := pipelineTenantID(r)
 
 	status, body, err := h.call(r.Context(), http.MethodPost, h.baseURL, h.apiKey, "/api/v1/pipelines", m)
 	if err != nil {
@@ -286,7 +286,7 @@ func (h *PipelineHandler) updateArgoPipeline(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	tenantID := middleware.GetTenantID(r.Context())
+	tenantID := pipelineTenantID(r)
 
 	status, body, err := h.call(r.Context(), http.MethodPatch, h.baseURL, h.apiKey,
 		fmt.Sprintf("/api/v1/pipelines/%s", url.PathEscape(id)), m)
@@ -308,7 +308,7 @@ func (h *PipelineHandler) updateArgoPipeline(w http.ResponseWriter, r *http.Requ
 // actorBody is the identity fields every run-control call records.
 func actorBody(r *http.Request) map[string]interface{} {
 	return map[string]interface{}{
-		"tenant_id":     middleware.GetTenantID(r.Context()),
+		"tenant_id":     pipelineTenantID(r),
 		"actor_user_id": middleware.GetUserID(r.Context()),
 		"actor_email":   middleware.GetUserEmail(r.Context()),
 	}
@@ -337,7 +337,7 @@ func (h *PipelineHandler) TriggerRun(w http.ResponseWriter, r *http.Request) {
 // GetRun: GET /pipelines/runs/{runId} -- one run with its stages and
 // approval history.
 func (h *PipelineHandler) GetRun(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.GetTenantID(r.Context())
+	tenantID := pipelineTenantID(r)
 	runID := chi.URLParam(r, "runId")
 	h.forward(w, r, http.MethodGet, fmt.Sprintf("/api/v1/runs/%s?tenant_id=%s", url.PathEscape(runID), url.QueryEscape(tenantID)), nil)
 }
@@ -381,7 +381,7 @@ func (h *PipelineHandler) CancelRun(w http.ResponseWriter, r *http.Request) {
 // logs of one stage's pod, served by build-service (which executes runs
 // and checks the run belongs to tenant_id itself).
 func (h *PipelineHandler) GetStageLogs(w http.ResponseWriter, r *http.Request) {
-	tenantID := middleware.GetTenantID(r.Context())
+	tenantID := pipelineTenantID(r)
 	runID := chi.URLParam(r, "runId")
 	stage := chi.URLParam(r, "stage")
 	if h.buildServiceURL == "" {

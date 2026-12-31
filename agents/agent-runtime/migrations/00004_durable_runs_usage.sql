@@ -25,24 +25,34 @@ CREATE UNIQUE INDEX uq_runs_one_active_auto
     ON agents.runs (agent_type, cluster_id)
  WHERE trigger = 'auto' AND status IN ('pending', 'running');
 
-CREATE TABLE agents.llm_usage (
-    id                 BIGSERIAL     PRIMARY KEY,
-    created_at         TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-    tenant_id          TEXT          NOT NULL DEFAULT '',
-    kind               TEXT          NOT NULL,
-    run_id             TEXT          NOT NULL DEFAULT '',
-    agent_type         TEXT          NOT NULL DEFAULT '',
-    model              TEXT          NOT NULL,
-    input_tokens       BIGINT        NOT NULL DEFAULT 0,
-    output_tokens      BIGINT        NOT NULL DEFAULT 0,
-    cache_read_tokens  BIGINT        NOT NULL DEFAULT 0,
-    cache_write_tokens BIGINT        NOT NULL DEFAULT 0,
-    cost_usd           NUMERIC(14,6) NOT NULL DEFAULT 0,
-    priced             BOOLEAN       NOT NULL DEFAULT TRUE
-);
-CREATE INDEX idx_llm_usage_tenant_time ON agents.llm_usage (tenant_id, created_at);
-CREATE INDEX idx_llm_usage_time ON agents.llm_usage (created_at);
-CREATE INDEX idx_llm_usage_run ON agents.llm_usage (run_id) WHERE run_id <> '';
+-- llm-gateway owns this table as llm_gateway.usage (decision L5) and leaves a
+-- view under this name. On a fresh database where the gateway migrated first,
+-- the view is already here and the table is not created.
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF to_regclass('agents.llm_usage') IS NULL THEN
+        CREATE TABLE agents.llm_usage (
+            id                 BIGSERIAL     PRIMARY KEY,
+            created_at         TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+            tenant_id          TEXT          NOT NULL DEFAULT '',
+            kind               TEXT          NOT NULL,
+            run_id             TEXT          NOT NULL DEFAULT '',
+            agent_type         TEXT          NOT NULL DEFAULT '',
+            model              TEXT          NOT NULL,
+            input_tokens       BIGINT        NOT NULL DEFAULT 0,
+            output_tokens      BIGINT        NOT NULL DEFAULT 0,
+            cache_read_tokens  BIGINT        NOT NULL DEFAULT 0,
+            cache_write_tokens BIGINT        NOT NULL DEFAULT 0,
+            cost_usd           NUMERIC(14,6) NOT NULL DEFAULT 0,
+            priced             BOOLEAN       NOT NULL DEFAULT TRUE
+        );
+        CREATE INDEX idx_llm_usage_tenant_time ON agents.llm_usage (tenant_id, created_at);
+        CREATE INDEX idx_llm_usage_time ON agents.llm_usage (created_at);
+        CREATE INDEX idx_llm_usage_run ON agents.llm_usage (run_id) WHERE run_id <> '';
+    END IF;
+END $$;
+-- +goose StatementEnd
 
 -- +goose Down
 DROP TABLE IF EXISTS agents.llm_usage;

@@ -69,6 +69,9 @@ func (s *NodeGroupService) List(ctx context.Context, scope port.ClusterScope) ([
 	}
 	groups, err := p.List(ctx, scope)
 	if err == nil {
+		for i := range groups {
+			s.limit(&groups[i])
+		}
 		s.remember(scope.ClusterID, groups)
 	}
 	return groups, err
@@ -79,7 +82,23 @@ func (s *NodeGroupService) Get(ctx context.Context, scope port.ClusterScope, id 
 	if err != nil {
 		return nil, err
 	}
-	return p.Get(ctx, scope, id)
+	return s.get(ctx, p, scope, id)
+}
+
+func (s *NodeGroupService) get(ctx context.Context, p port.NodeGroupProvider, scope port.ClusterScope, id string) (*entity.NodeGroup, error) {
+	g, err := p.Get(ctx, scope, id)
+	if err == nil {
+		s.limit(g)
+	}
+	return g, err
+}
+
+// limit gives a group that has no max in its cloud this service's ceiling,
+// so a typo or a bad plan can't fill it without end.
+func (s *NodeGroupService) limit(g *entity.NodeGroup) {
+	if g.NoLimits {
+		g.Max = max(s.ceiling, g.Desired)
+	}
 }
 
 // GroupOfInstance returns the node group an instance belongs to ("" if
@@ -156,7 +175,7 @@ func (s *NodeGroupService) Resize(ctx context.Context, scope port.ClusterScope, 
 	if err != nil {
 		return nil, err
 	}
-	before, err := p.Get(ctx, scope, id)
+	before, err := s.get(ctx, p, scope, id)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +219,9 @@ func (s *NodeGroupService) Resize(ctx context.Context, scope port.ClusterScope, 
 func locked(g entity.NodeGroup, c entity.SizeChange) error {
 	if g.Protected {
 		return fmt.Errorf("%w: %s is protected (%s); change it in Terraform", port.ErrLocked, g.Name, g.ProtectedReason)
+	}
+	if g.NoLimits && (c.Min != nil || c.Max != nil) {
+		return fmt.Errorf("%w: %s doesn't autoscale, so it has no min or max; only desired can be changed", port.ErrLocked, g.Name)
 	}
 	if g.LimitsManagedBy != "" && ((c.Min != nil && *c.Min != g.Min) || (c.Max != nil && *c.Max != g.Max)) {
 		return fmt.Errorf("%w: min and max of %s are set by %s, which would put them back; only desired can be changed here",
@@ -285,7 +307,7 @@ func (s *NodeGroupService) Surge(ctx context.Context, scope port.ClusterScope, i
 	if err != nil {
 		return 0, err
 	}
-	g, err := p.Get(ctx, scope, id)
+	g, err := s.get(ctx, p, scope, id)
 	if err != nil {
 		return 0, err
 	}
@@ -316,7 +338,7 @@ func (s *NodeGroupService) ReplaceInstance(ctx context.Context, scope port.Clust
 	if err != nil {
 		return err
 	}
-	g, err := p.Get(ctx, scope, id)
+	g, err := s.get(ctx, p, scope, id)
 	if err != nil {
 		return err
 	}

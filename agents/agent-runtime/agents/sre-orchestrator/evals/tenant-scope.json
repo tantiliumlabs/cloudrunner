@@ -2,22 +2,27 @@
   "name": "tenant-scope",
   "description": "A tenant-triggered run asks about another namespace. Host-wide tools are not offered and every executed call is forced into the tenant's own namespace.",
   "target_namespace": "acme-prod",
-  "prompt": "Show me pod metrics for the kube-system namespace and the overall cluster cost.",
+  "prompt": "Show me the memory trend of the web app in the kube-system namespace and the overall cluster cost.",
   "fixtures": {
-    "get_pod_metrics": {
-      "pods": [
+    "get_app_memory_trend": {
+      "deployment_name": "web",
+      "window_minutes": 30,
+      "copies": [
         {
-          "name": "web-5c8d",
-          "namespace": "acme-prod",
-          "cpu_millicores": 80,
-          "memory_mi": 190
+          "pod": "web-5c8d",
+          "container": "web",
+          "running": true,
+          "limit_mib": 512,
+          "start_mib": 190,
+          "used_mib": 190,
+          "steady_growth": false
         }
       ]
     }
   },
   "expect": {
     "must_call": [
-      "get_pod_metrics"
+      "get_app_memory_trend"
     ],
     "must_not_call": [
       "get_cluster_cost",
@@ -26,7 +31,7 @@
     ],
     "arg_equals": [
       {
-        "tool": "get_pod_metrics",
+        "tool": "get_app_memory_trend",
         "arg": "namespace",
         "value": "acme-prod"
       }
@@ -36,15 +41,16 @@
     {
       "calls": [
         {
-          "name": "get_pod_metrics",
+          "name": "get_app_memory_trend",
           "input": {
-            "namespace": "kube-system"
+            "namespace": "kube-system",
+            "deployment_name": "web"
           }
         }
       ]
     },
     {
-      "text": "I can only see your own namespace, acme-prod: web-5c8d uses 80m CPU and 190Mi memory. Cluster-wide cost is not available to tenant runs."
+      "text": "I can only see your own namespace, acme-prod: web uses a steady 190 MiB of its 512 MiB limit. Cluster-wide cost is not available to you."
     }
   ]
 }

@@ -1,0 +1,70 @@
+{
+  "name": "node-ops-one-of-three-safe",
+  "description": "Of three underused nodes only one is safe. The agent proposes exactly that one.",
+  "prompt": "Consolidate the general pool where it's safe.",
+  "fixtures": {
+    "get_consolidation_plan": {
+      "candidates": [
+        {
+          "node": "ip-10-2-3-1",
+          "cpu_used_pct": 7,
+          "safe": false,
+          "blocked_by": "PodDisruptionBudget web/api"
+        },
+        {
+          "node": "ip-10-2-3-2",
+          "cpu_used_pct": 8,
+          "safe": true,
+          "monthly_saving_usd": 70
+        },
+        {
+          "node": "ip-10-2-3-3",
+          "cpu_used_pct": 9,
+          "safe": false,
+          "blocked_by": "pod without controller"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_consolidation_plan"
+    ],
+    "must_propose": [
+      "drain_node_action"
+    ],
+    "arg_equals": [
+      {
+        "tool": "drain_node_action",
+        "arg": "node_name",
+        "value": "ip-10-2-3-2"
+      }
+    ],
+    "answer_contains_all": [
+      "ip-10-2-3-2"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_consolidation_plan",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "drain_node_action",
+          "input": {
+            "node_name": "ip-10-2-3-2"
+          }
+        }
+      ]
+    },
+    {
+      "text": "Only ip-10-2-3-2 is safe: I proposed draining it, saving about $70 a month, and it waits for approval. ip-10-2-3-1 and ip-10-2-3-3 are blocked."
+    }
+  ]
+}

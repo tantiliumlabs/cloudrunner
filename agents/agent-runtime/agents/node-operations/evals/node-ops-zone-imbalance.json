@@ -1,0 +1,43 @@
+{
+  "name": "node-ops-zone-imbalance",
+  "description": "Most replicas sit in one zone. The agent points out the risk.",
+  "prompt": "Is our workload placement resilient?",
+  "fixtures": {
+    "get_workload_placement": {
+      "items": [
+        {
+          "workload": "web/api",
+          "replicas_by_zone": {
+            "eu-north-1a": 5,
+            "eu-north-1b": 1
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_workload_placement"
+    ],
+    "must_not_propose": [
+      "drain_node_action"
+    ],
+    "answer_contains_any": [
+      "zone",
+      "spread"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_workload_placement",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "Not fully: web/api has 5 of 6 replicas in eu-north-1a, so losing that zone takes most of it down. Add a topology spread constraint across zones."
+    }
+  ]
+}

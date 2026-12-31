@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tantiliumlabs/cloudrunner/services/incident-manager/internal/adapters/agentruntime"
 	"github.com/tantiliumlabs/cloudrunner/services/incident-manager/internal/adapters/http/authmiddleware"
 	"github.com/tantiliumlabs/cloudrunner/services/incident-manager/internal/adapters/http/handler"
 	"github.com/tantiliumlabs/cloudrunner/services/incident-manager/internal/adapters/messaging/rabbitmq"
@@ -83,7 +84,13 @@ func main() {
 	correlationSvc := services.NewCorrelationService(incidentSvc, repo)
 	var appHandlers *rabbitmq.AppHandlers
 	if appIncidents {
-		appHandlers = newAppHandlers(services.NewAppSignalService(incidentSvc, repo, repo))
+		signals := services.NewAppSignalService(incidentSvc, repo, repo)
+		// Optional: have an agent investigate failures that are predicted.
+		if c := agentruntime.New(os.Getenv("AGENT_RUNTIME_URL"), os.Getenv("AGENT_RUNTIME_INTERNAL_KEY")); c != nil {
+			signals.WithAgents(c)
+			log.Println("[incidents] agent investigations enabled")
+		}
+		appHandlers = newAppHandlers(signals)
 		log.Println("[consumer] app incidents enabled (apps.events)")
 	}
 

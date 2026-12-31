@@ -55,10 +55,16 @@ func (s *RunService) Dispatch(ctx context.Context, p *domain.Pipeline, run *doma
 	}
 	if err != nil {
 		slog.Error("start argo run", "run_id", run.ID, "pipeline_id", p.ID, "error", err)
-		_ = s.pipelines.UpdateRun(ctx, run.ID, domain.RunUpdate{
+		// Record the failure even when ctx is the reason for it: a run left
+		// queued shows as pending on the commit for ever.
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		if uerr := s.pipelines.UpdateRun(uctx, run.ID, domain.RunUpdate{
 			Status:       domain.StatusFailed,
 			StatusReason: "failed to start: " + err.Error(),
-		})
+		}); uerr != nil {
+			slog.Error("record failed start", "run_id", run.ID, "error", uerr)
+		}
 		return err
 	}
 	return nil

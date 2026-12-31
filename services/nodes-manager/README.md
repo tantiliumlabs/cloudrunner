@@ -56,6 +56,91 @@ node-service/
    - Node and cluster-level metrics tracking
    - Scaling event history
 
+## Node groups by cloud
+
+Node groups are read and resized through one interface
+(`internal/domain/port/nodegroups.go`), with an adapter per cloud in
+`internal/adapters/nodegroups`:
+
+| | AWS | Azure (AKS) | Google (GKE) |
+|---|---|---|---|
+| A group is | an Auto Scaling group | an AKS node pool | a GKE node pool |
+| Belongs to a cluster by | its tags | the cluster's API server address | the cluster's API server address |
+| Set | `AWS_REGION` | `AZURE_SUBSCRIPTION_ID` | `GCP_PROJECT_ID` |
+| Signs in with | the default AWS chain | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_FEDERATED_TOKEN_FILE` or `AZURE_CLIENT_SECRET` | Google's default credentials (`GOOGLE_APPLICATION_CREDENTIALS`) |
+| Needs to be allowed | describe, update and terminate in Auto Scaling groups | `Microsoft.ContainerService/managedClusters/read`, `.../agentPools/read`, `write` and `deleteMachines/action`, `.../agentPools/machines/read` | `container.clusters.list` and `update`, `compute.instanceGroupManagers.get` and `update`, `compute.instances.delete` |
+| Read-only when marked | tag `kubeopera.io/protected=true` | tag `kubeopera-protected=true` | resource label `kubeopera-protected=true` |
+
+- These credentials are for our own accounts. A tenant's node groups are never
+  read or changed; their pools are resized with placeholder pods.
+- A pool without autoscaling has no min or max in AKS and GKE, so
+  `NODEGROUP_MAX_CEILING` (default 10) is its max here.
+- AKS and GKE turn autoscaling on pool by pool. The capacity snapshot says so
+  per pool (`autoscaled`), because placeholders in a pool without it would wait
+  forever.
+- Not supported: GKE Autopilot, replacing one node on AKS or GKE (they repair
+  their own), and scale sets or instance groups of clusters that aren't AKS or GKE.
+
+### Conformance
+
+`internal/conformance` holds the checks a kind of cluster must pass before
+Plimsoll may change its nodes: capabilities, expand, hold, shrink and no
+capacity. `go test ./internal/conformance` runs them against a fake engine for
+each kind. To run them on a real pool:
+
+```bash
+export CONFORMANCE_URL=http://localhost:8115 CONFORMANCE_TOKEN=...   # a super admin's or Plimsoll's token
+export CONFORMANCE_CLUSTER=<id> CONFORMANCE_KIND=nodegroup CONFORMANCE_POOL=test
+export CONFORMANCE_DISTRIBUTION=aks      # tks | eks | aks | gke
+export CONFORMANCE_METHOD=placeholders   # placeholders | group_size | nothing
+export CONFORMANCE_HOLD=scale_down_disabled   # disruption_budget | scale_down_disabled | not_needed; unset on GKE
+go test ./internal/conformance -run TestRealCluster -v -count=1 -timeout 2h
+```
+
+That only checks the capabilities. With `CONFORMANCE_CHANGE_NODES=true` it also
+**buys nodes and removes them again**, so use a pool made for testing, of 5
+nodes or fewer, that nothing else is changing.
+
+### Node prices
+
+The capacity snapshot (`GET /api/v1/capacity/clusters/{id}/snapshot`) puts a
+list price on each pool, for Plimsoll's cost cap: `hourly_cost` (the priced
+nodes together), `node_hourly_cost` (the dearest node), `priced_nodes`,
+`price_source` and `price_missing`. Each node is priced at its own capacity
+type, spot or on-demand, in USD, without discounts, so prices read high.
+
+| Cloud | Source | Needs |
+|---|---|---|
+| AWS | Price List API, EC2 spot price history | `pricing:GetProducts`, `ec2:DescribeSpotPriceHistory` |
+| Azure | Retail Prices API | nothing: it is public |
+| Google | Cloud Billing Catalog (per vCPU and GiB, plus each GPU) | default credentials with `cloud-billing.readonly` |
+
+Prices are cached: on-demand for a day, spot for an hour, a failed lookup for
+10 minutes. A node without instance type or region labels, or a shared-core
+Google type, isn't priced, and `price_missing` says so. `NODE_PRICES=false`
+turns prices off.
+
+AWS and Azure price a GPU machine type whole. Google prices GPUs apart, so a
+Google node with GPUs is priced only when its GPU has a price too (GKE's
+`cloud.google.com/gke-accelerator` label, or GPU feature discovery's model
+name): never as if it had none.
+
+### GPUs
+
+The snapshot counts GPUs (`nvidia.com/gpu`, `amd.com/gpu`, whole devices) as
+`gpus` in each pool's `allocatable`, `demand`, `system` and `headroom`, and in
+pending pods' `request`. For each pool:
+
+- `gpu_capable`: the pool can make GPU nodes even with none now (a Karpenter
+  pool that caps GPUs or asks for GPU instances), or has some.
+- `gpu_models`: per kind of GPU, `model` (T4, L4, A10G), `memory_mib`,
+  `per_node`, `nodes`, and `waiting_nodes`: nodes that have the GPUs but don't
+  offer them yet, while the driver or device plugin starts.
+
+The model comes from NVIDIA GPU feature discovery's labels, or before the
+driver is in, from Karpenter's (AWS) or GKE's. `capabilities.gpus` says some
+node offers GPUs to pods, so a GPU device plugin runs.
+
 ## Configuration
 
 Create a `config/config.yaml` file:

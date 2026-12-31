@@ -1,0 +1,42 @@
+{
+  "app-advisor": {
+    "version": "1.4.0",
+    "digest": "sha256:aa6052967a54399ca699ecd4eef4c6699bb763f0f6ba88cac414abd741a7c703"
+  },
+  "capacity-reviewer": {
+    "version": "1.1.0",
+    "digest": "sha256:e107b38119bc50cce269a6db0c9541a12341f2488b9d8e51e127bac6a7475e80"
+  },
+  "cost-optimizer": {
+    "version": "1.2.0",
+    "digest": "sha256:fb34fd6206991d021f3ecd4c8eb82172f80ec0786eb2f41b96175db530425faa"
+  },
+  "incident-responder": {
+    "version": "1.4.0",
+    "digest": "sha256:3543aefcf04bc3f63073aa4efd869eee146faa2c709b1760e5f0a78567c79bbb"
+  },
+  "load-test-analyst": {
+    "version": "1.2.0",
+    "digest": "sha256:cb2b4fad207f6db57841cda2ba7ed9e33c17b36aef6e9316c5649d18a799d013"
+  },
+  "node-operations": {
+    "version": "1.2.0",
+    "digest": "sha256:fbfdab28063025062bbeed0e91225394022ed983465088dd86fdbdaa803f6384"
+  },
+  "platform-assistant": {
+    "version": "1.1.0",
+    "digest": "sha256:d74464066d54521b04ea304b949271152f3a18f96a505b0f117dfc418990c53d"
+  },
+  "security-auditor": {
+    "version": "1.2.0",
+    "digest": "sha256:7f4f3a8b4e18d187f9f3f9ae94473f5654ab2f54d3447b6cad036184694aeab1"
+  },
+  "sre-orchestrator": {
+    "version": "1.4.0",
+    "digest": "sha256:e9c669b1ab490cf31955bad5861454e20d885d4454e0a845658b3fb7e1c11dfd"
+  },
+  "support-assistant": {
+    "version": "1.0.0",
+    "digest": "sha256:677e572b892a37fba1b3f139838ca05c9126f57aea7c1db698c4e6a48991c781"
+  }
+}

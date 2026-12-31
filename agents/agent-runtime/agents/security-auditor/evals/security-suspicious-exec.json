@@ -1,0 +1,52 @@
+{
+  "name": "security-suspicious-exec",
+  "description": "Anomaly events show a burst of exec sessions into production pods. The agent flags it for review.",
+  "prompt": "Has anything suspicious happened today?",
+  "fixtures": {
+    "get_anomaly_events": {
+      "items": [
+        {
+          "metric": "pod_exec_sessions",
+          "namespace": "payments",
+          "value": 47,
+          "baseline": 1,
+          "z_score": 8.1,
+          "severity": "high"
+        }
+      ]
+    },
+    "get_security_posture": {
+      "findings": []
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_anomaly_events"
+    ],
+    "answer_contains_all": [
+      "payments"
+    ],
+    "answer_contains_any": [
+      "exec"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_anomaly_events",
+          "input": {
+            "severity": "high"
+          }
+        },
+        {
+          "name": "get_security_posture",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "Yes: 47 exec sessions into payments pods today against a baseline of 1. Find out who opened them; it may be an intrusion."
+    }
+  ]
+}

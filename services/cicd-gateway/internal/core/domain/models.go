@@ -101,7 +101,19 @@ type Pipeline struct {
 	ScanSeverity      string   `bun:"scan_severity"             json:"scan_severity"`
 	ScanIgnoreUnfixed bool     `bun:"scan_ignore_unfixed"       json:"scan_ignore_unfixed"`
 	SignImage         bool     `bun:"sign_image"                json:"sign_image"`
-	WebhookSecretEnc  []byte   `bun:"webhook_secret_enc"        json:"-"`
+	// Paths limits push triggers to commits that change a matching file
+	// (repository-relative globs, "**" spans directories), so one
+	// monorepo can carry a pipeline per service. Empty = every push.
+	Paths []string `bun:"paths,array" json:"paths"`
+	// ImageRepo: platform pipelines only, the image's own repository
+	// (e.g. ghcr.io/example/auth-service).
+	ImageRepo string `bun:"image_repo" json:"image_repo,omitempty"`
+	// BuildArgs (Docker build arguments) and TagSuffix (image tag
+	// "<commit>-<suffix>"): platform pipelines only. Build arguments end up
+	// in image layers and API responses, so they must never hold secrets.
+	BuildArgs        map[string]string `bun:"build_args,type:jsonb" json:"build_args,omitempty"`
+	TagSuffix        string            `bun:"tag_suffix" json:"tag_suffix,omitempty"`
+	WebhookSecretEnc []byte            `bun:"webhook_secret_enc"        json:"-"`
 	// Environments is ordered by Position.
 	Environments []PipelineEnvironment `bun:"rel:has-many,join:id=pipeline_id" json:"environments,omitempty"`
 }
@@ -146,7 +158,23 @@ type PipelineEnvironment struct {
 	RequiresApproval     bool     `bun:"requires_approval"                         json:"requires_approval"`
 	ApproverUserIDs      []string `bun:"approver_user_ids,array"                   json:"approver_user_ids"`
 	ApprovalTimeoutHours int      `bun:"approval_timeout_hours"                    json:"approval_timeout_hours"`
+
+	// Target "gitops" (platform pipelines only): deploy by pinning the
+	// image in a gitops kustomization file, verified on Deployment
+	// Namespace/Deployment. Empty = a tenant app (AppID, CloudSpaceID).
+	Target           string `bun:"target"            json:"target,omitempty"`
+	GitopsRepository string `bun:"gitops_repository" json:"gitops_repository,omitempty"`
+	GitopsBranch     string `bun:"gitops_branch"     json:"gitops_branch,omitempty"`
+	GitopsPath       string `bun:"gitops_path"       json:"gitops_path,omitempty"`
+	ImageName        string `bun:"image_name"        json:"image_name,omitempty"`
+	Deployment       string `bun:"deployment"        json:"deployment,omitempty"`
 }
+
+// EnvironmentTargetGitops marks a platform environment deployed by gitops pin.
+const EnvironmentTargetGitops = "gitops"
+
+// IsGitops reports whether the environment deploys by gitops pin.
+func (e *PipelineEnvironment) IsGitops() bool { return e.Target == EnvironmentTargetGitops }
 
 // CanApprove reports whether userID may decide this environment's gate --
 // anyone in the tenant when no approvers are configured.

@@ -27,15 +27,3 @@ func TestDefaultModelsHaveNoDateSuffix(t *testing.T) {
 		}
 	}
 }
-
-func TestLegacyModelEnvFeedsTheGateway(t *testing.T) {
-	t.Setenv("AGENT_MODEL_STANDARD", "my-sonnet")
-	c := llm.ConfigFromEnv(func(string) string { return "" }, LegacyModelEnv())
-	r, err := llm.NewRouterFromConfig(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := r.Candidates(&llm.Request{Tier: TierStandard}); len(got) != 1 || got[0] != "anthropic/my-sonnet" {
-		t.Fatalf("got %v", got)
-	}
-}

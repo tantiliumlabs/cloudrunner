@@ -20,6 +20,11 @@
     "dockerfile": "controllers/tenant-controller/Dockerfile"
   },
   {
+    "name": "agent-registry",
+    "context": "agents/agent-registry",
+    "dockerfile": "agents/agent-registry/Dockerfile"
+  },
+  {
     "name": "agent-runtime",
     "context": "agents/agent-runtime",
     "dockerfile": "agents/agent-runtime/Dockerfile"
@@ -35,9 +40,19 @@
     "dockerfile": "agents/kubeopera-ai/Dockerfile"
   },
   {
+    "name": "llm-gateway",
+    "context": "agents/llm-gateway",
+    "dockerfile": "agents/llm-gateway/Dockerfile"
+  },
+  {
     "name": "observability-agent-srv",
     "context": "agents/observability-agent-srv",
     "dockerfile": "agents/observability-agent-srv/Dockerfile"
+  },
+  {
+    "name": "plimsoll",
+    "context": "agents/plimsoll",
+    "dockerfile": "agents/plimsoll/Dockerfile"
   },
   {
     "name": "anomaly-detector",

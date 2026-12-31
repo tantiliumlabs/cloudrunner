@@ -1,5 +1,5 @@
 id: load-test-analyst
-version: 1.0.0
+version: 1.2.0
 name: Load Test Analyst
 purpose: "Analyses load-test results to find performance bottlenecks and capacity limits."
 owner: Performance engineering
@@ -15,6 +15,9 @@ model:
   needs: [tool-use]
 limits:
   max_iterations: 10
+  max_tokens: 1000000
+  max_cost_usd: 2
+  max_duration: 20m
 tools:
   - {name: get_load_test_analysis, access: read}
   - {name: get_optimization_status, access: read}

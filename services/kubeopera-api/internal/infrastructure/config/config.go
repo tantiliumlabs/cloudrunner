@@ -106,6 +106,8 @@ type Config struct {
 	// XeniaBaseURL is an optional notification service that accepts
 	// POST {base}/send. When it is empty, email goes out over SMTP.
 	XeniaBaseURL string
+	// XeniaAPIKey is this service's Xenia key, sent as X-API-Key.
+	XeniaAPIKey string
 	// SMTP settings for email when no notification service is configured.
 	SMTPHost     string
 	SMTPPort     string
@@ -257,6 +259,7 @@ func Load() (*Config, error) {
 		CostMetering:               getEnv("COST_METERING", ""),
 		BudgetAlerts:               getEnv("BUDGET_ALERTS", ""),
 		XeniaBaseURL:               getEnv("XENIA_BASE_URL", ""),
+		XeniaAPIKey:                getEnv("XENIA_API_KEY", ""),
 		SMTPHost:                   getEnv("SMTP_HOST", ""),
 		SMTPPort:                   getEnv("SMTP_PORT", "587"),
 		SMTPUsername:               getEnv("SMTP_USERNAME", ""),

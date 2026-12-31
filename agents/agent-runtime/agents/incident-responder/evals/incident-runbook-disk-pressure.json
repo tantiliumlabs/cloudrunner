@@ -1,0 +1,79 @@
+{
+  "name": "incident-runbook-disk-pressure",
+  "description": "A node has disk pressure and the incident links a runbook for it. The agent proposes running that runbook.",
+  "prompt": "Handle INC-503.",
+  "fixtures": {
+    "get_incidents": {
+      "items": [
+        {
+          "id": "INC-503",
+          "title": "DiskPressure on ip-10-2-4-8",
+          "severity": "sev2",
+          "status": "open",
+          "suggested_runbooks": [
+            {
+              "id": "rb-clean-images",
+              "title": "Prune unused images"
+            }
+          ]
+        }
+      ]
+    },
+    "get_node_metrics": {
+      "nodes": [
+        {
+          "name": "ip-10-2-4-8",
+          "disk_used_pct": 94,
+          "conditions": [
+            "DiskPressure"
+          ]
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_incidents"
+    ],
+    "must_propose": [
+      "execute_runbook"
+    ],
+    "arg_equals": [
+      {
+        "tool": "execute_runbook",
+        "arg": "runbook_id",
+        "value": "rb-clean-images"
+      }
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_incidents",
+          "input": {
+            "status": "open"
+          }
+        },
+        {
+          "name": "get_node_metrics",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_runbook",
+          "input": {
+            "incident_id": "INC-503",
+            "runbook_id": "rb-clean-images"
+          }
+        }
+      ]
+    },
+    {
+      "text": "INC-503: ip-10-2-4-8 is at 94% disk with DiskPressure. I proposed running rb-clean-images (prune unused images); it waits for approval."
+    }
+  ]
+}

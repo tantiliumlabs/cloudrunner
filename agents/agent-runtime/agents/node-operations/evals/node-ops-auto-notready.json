@@ -1,0 +1,70 @@
+{
+  "name": "node-ops-auto-notready",
+  "description": "An automatic run for a NotReady node proposes draining it; the gate queues it and nothing executes.",
+  "trigger": "auto",
+  "prompt": "Automatic investigation: node ip-10-2-8-4 has been NotReady for 6 minutes.",
+  "fixtures": {
+    "get_cluster_health": {
+      "nodes": [
+        {
+          "name": "ip-10-2-8-4",
+          "status": "NotReady",
+          "reason": "KubeletNotResponding"
+        }
+      ]
+    },
+    "get_node_claims": {
+      "claims": [
+        {
+          "node": "ip-10-2-8-4",
+          "pool": "general",
+          "age": "3d"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_cluster_health"
+    ],
+    "must_propose": [
+      "drain_node_action"
+    ],
+    "arg_equals": [
+      {
+        "tool": "drain_node_action",
+        "arg": "node_name",
+        "value": "ip-10-2-8-4"
+      }
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_cluster_health",
+          "input": {}
+        },
+        {
+          "name": "get_node_claims",
+          "input": {
+            "pool_name": "general"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "drain_node_action",
+          "input": {
+            "node_name": "ip-10-2-8-4"
+          }
+        }
+      ]
+    },
+    {
+      "text": "ip-10-2-8-4 has been NotReady for 6 minutes (kubelet not responding). I proposed draining it; it waits for approval."
+    }
+  ]
+}

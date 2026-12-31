@@ -163,6 +163,20 @@ func TestRevisionsTool(t *testing.T) {
 	}
 }
 
+func TestMemoryTrendTool(t *testing.T) {
+	srv, got := recorder(t)
+	tool, _ := NewAppMemoryTrendTool(&ServiceURLs{KubeOperaAPI: srv.URL, KubeOperaInternalKey: "k1"})
+	if out := tool.Call(context.Background(), json.RawMessage(`{"namespace":"vcluster-x","deployment_name":"web"}`)); out.IsError {
+		t.Fatalf("%+v", out)
+	}
+	if g := got(); len(g) != 1 || g[0].method != http.MethodGet || g[0].path != "/internal/v1/deployments/memory-trend" || g[0].key != "k1" {
+		t.Fatalf("calls %+v", g)
+	}
+	if !NamespaceParamTools["get_app_memory_trend"] || !NamespaceParamTools["get_incidents"] || !AgentOnlyTools["get_app_memory_trend"] || TenantSafe("get_pod_metrics") {
+		t.Fatal("wrong tenant scope")
+	}
+}
+
 // The retired legacy-agent tools are gone from the catalogue.
 func TestLegacyAgentToolsRetired(t *testing.T) {
 	all, err := BuildAllTools(&ServiceURLs{})

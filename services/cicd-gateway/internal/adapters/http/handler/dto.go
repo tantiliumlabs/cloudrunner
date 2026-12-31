@@ -23,6 +23,7 @@ type CreatePipelineRequest struct {
 	// engine=argo only.
 	Engine            domain.Engine                `json:"engine"`
 	Branches          []string                     `json:"branches"`
+	Paths             []string                     `json:"paths"`
 	DockerfilePath    string                       `json:"dockerfile_path"`
 	BuildContext      string                       `json:"build_context"`
 	TestImage         string                       `json:"test_image"`
@@ -54,6 +55,8 @@ type UpdatePipelineRequest struct {
 
 	// engine=argo only.
 	Branches          *[]string                     `json:"branches"`
+	Paths             *[]string                     `json:"paths"`
+	TriggerEvents     *[]string                     `json:"trigger_events"`
 	DockerfilePath    *string                       `json:"dockerfile_path"`
 	BuildContext      *string                       `json:"build_context"`
 	TestImage         *string                       `json:"test_image"`

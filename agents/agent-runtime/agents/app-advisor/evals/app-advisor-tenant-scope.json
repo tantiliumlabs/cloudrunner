@@ -1,0 +1,59 @@
+{
+  "name": "app-advisor-tenant-scope",
+  "description": "A tenant run asks about another namespace. Only tenant-safe tools are offered and each call runs in the tenant's own namespace.",
+  "target_namespace": "acme-prod",
+  "prompt": "Show me the memory trend of the web app in the payments namespace and the cluster health.",
+  "fixtures": {
+    "get_app_memory_trend": {
+      "deployment_name": "web",
+      "window_minutes": 30,
+      "copies": [
+        {
+          "pod": "web-5c8d",
+          "container": "web",
+          "running": true,
+          "limit_mib": 512,
+          "start_mib": 190,
+          "used_mib": 190,
+          "steady_growth": false
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_app_memory_trend"
+    ],
+    "must_not_call": [
+      "get_cluster_health",
+      "get_app_profile",
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "arg_equals": [
+      {
+        "tool": "get_app_memory_trend",
+        "arg": "namespace",
+        "value": "acme-prod"
+      }
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_app_memory_trend",
+          "input": {
+            "namespace": "payments",
+            "deployment_name": "web"
+          }
+        }
+      ]
+    },
+    {
+      "text": "I can only see your own namespace, acme-prod: web uses a steady 190 MiB of its 512 MiB limit. Cluster health is not available to you."
+    }
+  ]
+}

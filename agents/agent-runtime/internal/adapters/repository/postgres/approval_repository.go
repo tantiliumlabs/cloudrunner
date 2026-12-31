@@ -83,3 +83,30 @@ func (r *ApprovalRepository) TransitionApproval(ctx context.Context, id string, 
 	}
 	return nil
 }
+
+func (r *ApprovalRepository) BeginCall(ctx context.Context, c domain.ToolCallKey) (*domain.ToolCallKey, bool, error) {
+	c.Status = domain.ToolCallStarted
+	if c.CreatedAt.IsZero() {
+		c.CreatedAt = time.Now().UTC()
+	}
+	res, err := r.db.NewInsert().Model(&c).On("CONFLICT (run_id, call_id) DO NOTHING").Exec(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("begin tool call: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		return &c, true, nil
+	}
+	existing := &domain.ToolCallKey{}
+	if err := r.db.NewSelect().Model(existing).Where("run_id = ? AND call_id = ?", c.RunID, c.CallID).Scan(ctx); err != nil {
+		return nil, false, fmt.Errorf("read tool call key: %w", err)
+	}
+	return existing, false, nil
+}
+
+func (r *ApprovalRepository) FinishCall(ctx context.Context, runID, callID, output string, isError bool) error {
+	now := time.Now().UTC()
+	_, err := r.db.NewUpdate().Model((*domain.ToolCallKey)(nil)).
+		Set("status = ?", domain.ToolCallDone).Set("output = ?", output).Set("is_error = ?", isError).Set("finished_at = ?", now).
+		Where("run_id = ? AND call_id = ?", runID, callID).Exec(ctx)
+	return err
+}

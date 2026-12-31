@@ -78,7 +78,10 @@ type Gate struct {
 	repo     ports.ApprovalRepository
 	tools    map[string]llm.Tool
 	planners map[string]PlanFunc
-	now      func() time.Time
+	// ledger makes change calls idempotent across resumed runs; set when
+	// repo also implements ports.CallLedger.
+	ledger ports.CallLedger
+	now    func() time.Time
 }
 
 // New builds a gate over the catalogue it can execute approvals with.
@@ -87,7 +90,8 @@ func New(p *policy.Policy, repo ports.ApprovalRepository, catalogue []llm.Tool, 
 	for _, t := range catalogue {
 		byName[t.Spec().Name] = t
 	}
-	return &Gate{policy: p, repo: repo, tools: byName, planners: planners, now: time.Now}
+	ledger, _ := repo.(ports.CallLedger)
+	return &Gate{policy: p, repo: repo, tools: byName, planners: planners, ledger: ledger, now: time.Now}
 }
 
 // Policy is the policy in force.
@@ -158,11 +162,56 @@ func (t *gated) Call(ctx context.Context, input json.RawMessage) llm.ToolOutput 
 		res.Decision = policy.RequireApproval
 		res.Reason = w + " " + res.Reason
 	}
-	switch res.Decision {
-	case policy.Allow:
-		return t.Tool.Call(ctx, json.RawMessage(canon))
-	case policy.Deny:
+	if res.Decision == policy.Deny {
 		return llm.ToolOutput{Content: "denied by policy: " + res.Reason, IsError: true}
+	}
+	if t.Effect() == llm.EffectReadOnly {
+		return t.decide(ctx, name, canon, hash, res)
+	}
+	return t.once(ctx, name, hash, func() llm.ToolOutput { return t.decide(ctx, name, canon, hash, res) })
+}
+
+// interruptedChange is what the model gets for a change call that started
+// before the run was interrupted and never recorded an outcome.
+const interruptedChange = "error: this change was started before the run was interrupted, and it may or may not have been made. It was not run again. Check the current state with read-only tools before deciding whether it is still needed."
+
+// once runs a change call at most once per idempotency key: the run's ID and
+// the model's call ID, which a resumed run replays unchanged. A call already
+// done returns its recorded result; one that started but never finished is
+// not repeated. Without a ledger or a call ID the call simply runs.
+func (t *gated) once(ctx context.Context, name, hash string, call func() llm.ToolOutput) llm.ToolOutput {
+	c, ok := llm.ToolCallFrom(ctx)
+	if t.gate.ledger == nil || !ok || c.ID == "" || t.run.ID == "" {
+		return call()
+	}
+	rec, created, err := t.gate.ledger.BeginCall(ctx, domain.ToolCallKey{RunID: t.run.ID, CallID: c.ID, Tool: name, PayloadHash: hash, CreatedAt: t.gate.now().UTC()})
+	if err != nil {
+		slog.Error("record change call", "tool", name, "run", t.run.ID, "err", err)
+		return llm.ToolOutput{Content: "error: could not record this change, so it was not executed", IsError: true}
+	}
+	if !created {
+		switch {
+		case rec.Tool != name || rec.PayloadHash != hash:
+			return llm.ToolOutput{Content: "error: this call ID was already used for a different change; it was not executed", IsError: true}
+		case rec.Status == domain.ToolCallDone:
+			return llm.ToolOutput{Content: rec.Output, IsError: rec.IsError}
+		default:
+			return llm.ToolOutput{Content: interruptedChange, IsError: true}
+		}
+	}
+	out := call()
+	// Also when a shutdown has cancelled ctx.
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := t.gate.ledger.FinishCall(fctx, t.run.ID, c.ID, out.Content, out.IsError); err != nil {
+		slog.Warn("record change call result", "tool", name, "run", t.run.ID, "err", err)
+	}
+	return out
+}
+
+func (t *gated) decide(ctx context.Context, name, canon, hash string, res policy.Result) llm.ToolOutput {
+	if res.Decision == policy.Allow {
+		return t.Tool.Call(ctx, json.RawMessage(canon))
 	}
 	a, err := t.gate.propose(ctx, t.run, name, canon, hash, res)
 	if err != nil {

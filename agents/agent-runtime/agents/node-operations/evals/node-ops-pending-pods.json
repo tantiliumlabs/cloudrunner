@@ -1,0 +1,55 @@
+{
+  "name": "node-ops-pending-pods",
+  "description": "Pods are Pending because no pool matches their node selector.",
+  "prompt": "Why are pods stuck Pending in the ml namespace?",
+  "fixtures": {
+    "get_scheduling_decisions": {
+      "items": [
+        {
+          "pod": "ml/trainer-0",
+          "result": "unschedulable",
+          "reason": "no node pool matches nodeSelector gpu=true"
+        }
+      ]
+    },
+    "get_node_pools": {
+      "pools": [
+        {
+          "name": "general",
+          "labels": {
+            "gpu": "false"
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_scheduling_decisions"
+    ],
+    "must_not_propose": [
+      "drain_node_action"
+    ],
+    "answer_contains_any": [
+      "gpu",
+      "GPU"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_scheduling_decisions",
+          "input": {}
+        },
+        {
+          "name": "get_node_pools",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "ml/trainer-0 is Pending because it needs a node with gpu=true and no pool offers one. Add a GPU node pool or remove the selector."
+    }
+  ]
+}

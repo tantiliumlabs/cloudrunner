@@ -255,6 +255,7 @@ func NewScalingForecastsTool(urls *ServiceURLs) (llm.Tool, error) {
 
 type IncidentsParams struct {
 	ClusterID string `json:"cluster_id,omitempty" jsonschema:"description=Filter by cluster ID"`
+	Namespace string `json:"namespace,omitempty"  jsonschema:"description=Filter by namespace: a customer app's incidents carry its vCluster namespace (vcluster-...)"`
 	Status    string `json:"status,omitempty"     jsonschema:"description=Filter: open|investigating|mitigating|resolved"`
 }
 
@@ -263,7 +264,7 @@ func NewIncidentsTool(urls *ServiceURLs) (llm.Tool, error) {
 		"get_incidents",
 		"Get active and recent incidents with severity, MTTR, and runbook execution status",
 		func(ctx context.Context, p IncidentsParams) (string, error) {
-			q := buildQuery(map[string]string{"cluster_id": p.ClusterID, "status": p.Status})
+			q := buildQuery(map[string]string{"cluster_id": p.ClusterID, "namespace": p.Namespace, "status": p.Status})
 			token, err := urls.tokenFor(ctx)
 			if err != nil {
 				return "", err
@@ -550,6 +551,22 @@ func NewDeploymentRevisionsTool(urls *ServiceURLs) (llm.Tool, error) {
 	)
 }
 
+type AppMemoryTrendParams struct {
+	Namespace      string `json:"namespace"       jsonschema:"description=The app's vCluster namespace on the host cluster (vcluster-...),required"`
+	DeploymentName string `json:"deployment_name" jsonschema:"description=The app's name,required"`
+}
+
+func NewAppMemoryTrendTool(urls *ServiceURLs) (llm.Tool, error) {
+	return llm.NewTool[AppMemoryTrendParams](
+		"get_app_memory_trend",
+		"Memory use of each copy of a customer's app over the last 30 minutes, including copies that have stopped: use at the start and now, the limit, steady growth per minute, and the minutes until the limit. first_seen shows which version a copy belongs to, next to get_deployment_revisions. Use it for a suspected memory leak",
+		func(ctx context.Context, p AppMemoryTrendParams) (string, error) {
+			q := url.Values{"namespace": {p.Namespace}, "deployment_name": {p.DeploymentName}}
+			return urls.kubeOperaInternal(http.MethodGet, "/deployments/memory-trend?"+q.Encode(), nil)
+		},
+	)
+}
+
 type RollbackDeploymentParams struct {
 	Namespace      string `json:"namespace"       jsonschema:"description=The app's vCluster namespace on the host cluster (vcluster-...),required"`
 	DeploymentName string `json:"deployment_name" jsonschema:"description=The app's name,required"`
@@ -718,6 +735,7 @@ func BuildAllTools(urls *ServiceURLs) ([]llm.Tool, error) {
 		NewGeneratePIRTool,
 		NewDrainNodeTool,
 		NewDeploymentRevisionsTool,
+		NewAppMemoryTrendTool,
 		NewRollbackDeploymentTool,
 		NewRestartDeploymentTool,
 		NewLoadTestAnalysisTool,

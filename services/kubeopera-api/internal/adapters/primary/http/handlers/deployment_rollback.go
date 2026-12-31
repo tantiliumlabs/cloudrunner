@@ -23,6 +23,7 @@ import (
 // tenant's app back to an earlier version:
 //
 //	GET  /internal/v1/deployments/revisions?namespace=&deployment_name=
+//	GET  /internal/v1/deployments/memory-trend?namespace=&deployment_name=
 //	POST /internal/v1/deployments/rollback {namespace, deployment_name, revision, reason, dry_run}
 //
 // namespace is the app's vCluster namespace on the host cluster, which is
@@ -42,6 +43,18 @@ type DeploymentRollbackHandler struct {
 	apps        *services.AppService
 	deployments *services.DeploymentService
 	logger      *zap.Logger
+	memory      memoryTrender // nil without Prometheus
+}
+
+// memoryTrender measures how an app's memory use is changing.
+type memoryTrender interface {
+	Trend(ctx context.Context, app *models.App) (*services.AppMemoryTrend, error)
+}
+
+// WithMemoryTrend turns on the memory-trend route.
+func (h *DeploymentRollbackHandler) WithMemoryTrend(m memoryTrender) *DeploymentRollbackHandler {
+	h.memory = m
+	return h
 }
 
 func NewDeploymentRollbackHandler(finder appFinder, apps *services.AppService, deployments *services.DeploymentService, logger *zap.Logger) *DeploymentRollbackHandler {
@@ -168,6 +181,32 @@ func (h *DeploymentRollbackHandler) Revisions(w http.ResponseWriter, r *http.Req
 			Current: i == 0, SameAsCurrent: i > 0 && sameVersion(revs[0], rv)})
 	}
 	writeRollback(w, map[string]any{"namespace": ns, "deployment_name": name, "revisions": out})
+}
+
+// MemoryTrend is each copy's memory use lately, how fast it grows and when it
+// would reach its limit.
+func (h *DeploymentRollbackHandler) MemoryTrend(w http.ResponseWriter, r *http.Request) {
+	ns, name := strings.TrimSpace(r.URL.Query().Get("namespace")), strings.TrimSpace(r.URL.Query().Get("deployment_name"))
+	if ns == "" || name == "" {
+		http.Error(w, "namespace and deployment_name are required", http.StatusBadRequest)
+		return
+	}
+	if h.memory == nil {
+		http.Error(w, "memory measurements aren't available here", http.StatusServiceUnavailable)
+		return
+	}
+	app, _, err := h.find(r.Context(), ns, name)
+	if err != nil {
+		h.fail(w, ns, name, err)
+		return
+	}
+	trend, err := h.memory.Trend(r.Context(), app)
+	if err != nil {
+		h.logger.Error("memory trend failed", zap.String("app_id", app.ID), zap.Error(err))
+		http.Error(w, "memory use couldn't be read just now", http.StatusBadGateway)
+		return
+	}
+	writeRollback(w, trend)
 }
 
 // Rollback puts an app back to one of its earlier revisions.

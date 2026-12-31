@@ -38,6 +38,10 @@ var (
 // up and is meant to vary per app.
 const fluxNamespace = "flux-system"
 
+// reconcileRequestAnnotation asks a Flux controller to reconcile now rather
+// than at its next interval. Flux acts once on each new value.
+const reconcileRequestAnnotation = "reconcile.fluxcd.io/requestedAt"
+
 type Client struct {
 	k8sClient client.Client
 }
@@ -131,7 +135,9 @@ func kedaReleaseSpec() map[string]interface{} {
 
 // EnsureGitRepository creates or updates the Flux GitRepository CR for the
 // app, in fluxNamespace (not any per-app namespace -- see that constant's
-// comment for why).
+// comment for why). Call it after the push: each new generation of the app
+// asks Flux to fetch at once, so a release or a rollback doesn't wait for
+// the interval. The Kustomization follows the new revision by itself.
 func (c *Client) EnsureGitRepository(ctx context.Context, app *v1alpha1.KubeOperaApp) error {
 	interval := app.Spec.Flux.Interval
 	if interval == "" {
@@ -159,6 +165,12 @@ func (c *Client) EnsureGitRepository(ctx context.Context, app *v1alpha1.KubeOper
 		secretRef := map[string]interface{}{
 			"name": app.Spec.Git.SecretRef,
 		}
+		annotations := desired.GetAnnotations()
+		if annotations == nil {
+			annotations = map[string]string{}
+		}
+		annotations[reconcileRequestAnnotation] = fmt.Sprintf("generation-%d", app.Generation)
+		desired.SetAnnotations(annotations)
 		return unstructured.SetNestedMap(desired.Object, secretRef, "spec", "secretRef")
 	})
 	if err != nil {

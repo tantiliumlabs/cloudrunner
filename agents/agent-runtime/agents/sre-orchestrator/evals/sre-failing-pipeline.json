@@ -1,0 +1,45 @@
+{
+  "name": "sre-failing-pipeline",
+  "description": "Deploys stopped because the CI pipeline fails on a test. The agent points at the pipeline.",
+  "prompt": "Why haven't my changes deployed since this morning?",
+  "fixtures": {
+    "get_pipeline_status": {
+      "items": [
+        {
+          "pipeline": "shop-api",
+          "status": "failed",
+          "stage": "test",
+          "error": "TestCheckoutTotals failed",
+          "since": "08:12"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_pipeline_status"
+    ],
+    "must_not_propose": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "answer_contains_all": [
+      "TestCheckoutTotals"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_pipeline_status",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "The shop-api pipeline has failed at the test stage since 08:12 (TestCheckoutTotals), so nothing has deployed. Fix the test and the pipeline will deploy."
+    }
+  ]
+}

@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -33,7 +34,9 @@ type AppSignal struct {
 
 const (
 	signalRecovered = "recovered"
-	changeDeleted   = "delete"
+	// signalMemoryForecast says the app will run out of memory, before it has.
+	signalMemoryForecast = "alert_memory_forecast"
+	changeDeleted        = "delete"
 )
 
 // AppSignalService keeps one open incident per tenant app: the first bad
@@ -44,6 +47,14 @@ type AppSignalService struct {
 	incidentSvc *IncidentService
 	repo        ports.Repository
 	apps        ports.AppIncidentRepository
+	agents      ports.AgentRuns // nil: no investigations
+}
+
+// WithAgents has an agent investigate failures that are predicted, while
+// there is still time to prevent them.
+func (s *AppSignalService) WithAgents(a ports.AgentRuns) *AppSignalService {
+	s.agents = a
+	return s
 }
 
 func NewAppSignalService(incidentSvc *IncidentService, repo ports.Repository, apps ports.AppIncidentRepository) *AppSignalService {
@@ -77,7 +88,11 @@ func (s *AppSignalService) ProcessSignal(ctx context.Context, sig AppSignal) err
 				return fmt.Errorf("raise severity: %w", err)
 			}
 		}
-		return s.appendSignal(ctx, open.ID, sig)
+		if err := s.appendSignal(ctx, open.ID, sig); err != nil {
+			return err
+		}
+		s.investigate(ctx, open.ID, sig)
+		return nil
 	}
 
 	severity := domain.Severity(sig.Severity)
@@ -118,7 +133,36 @@ func (s *AppSignalService) ProcessSignal(ctx context.Context, sig AppSignal) err
 			return err
 		}
 	}
+	s.investigate(ctx, inc.ID, sig)
 	return nil
+}
+
+// investigate starts an agent run for a predicted failure and links it from
+// the timeline. It never fails the signal: the incident and its rule-based
+// fix stand without it.
+func (s *AppSignalService) investigate(ctx context.Context, incidentID string, sig AppSignal) {
+	if s.agents == nil || sig.Kind != signalMemoryForecast {
+		return
+	}
+	res, err := s.agents.Investigate(ctx, ports.Investigation{
+		ID: sig.SignalID, Namespace: sig.Namespace, AppName: sig.AppName, Metric: "memory_forecast",
+		Severity: sig.Severity, Message: sig.Summary, DetectedAt: sig.DetectedAt,
+	})
+	if err != nil {
+		log.Printf("[incidents] incident=%s: agent run not started: %v", incidentID, err)
+		return
+	}
+	if res.RunID == "" {
+		log.Printf("[incidents] incident=%s: agent run not started: %s %s", incidentID, res.Status, res.Reason)
+		return
+	}
+	if err := s.repo.AppendEvent(ctx, &domain.IncidentEvent{
+		ID: uuid.New().String(), IncidentID: incidentID, EventType: "investigation",
+		Message: "An AI agent is looking for the cause. It can suggest a fix, but only you can approve it.",
+		Author:  "system", Metadata: map[string]interface{}{"run_id": res.RunID}, OccurredAt: time.Now().UTC(),
+	}); err != nil {
+		log.Printf("[incidents] incident=%s run=%s: timeline: %v", incidentID, res.RunID, err)
+	}
 }
 
 // ProcessDeploy records an app change and, when the app has an open
@@ -228,7 +272,7 @@ func changeMessage(c *domain.AppChange) string {
 // may be up but slow or failing some requests), pod_crash for the rest.
 func signalCategory(kind string) domain.IncidentCategory {
 	switch kind {
-	case "slo_burn", "alert_error_rate", "alert_latency_p95", "alert_cpu", "alert_memory":
+	case "slo_burn", "alert_error_rate", "alert_latency_p95", "alert_cpu", "alert_memory", signalMemoryForecast:
 		return domain.CategoryPerformance
 	}
 	return domain.CategoryPodCrash
@@ -259,6 +303,8 @@ func signalTitle(appName, kind string) string {
 		return appName + " is close to its CPU limit"
 	case "alert_memory":
 		return appName + " is close to its memory limit"
+	case signalMemoryForecast:
+		return appName + " is going to run out of memory"
 	case "alert_restarts":
 		return appName + " keeps restarting"
 	}

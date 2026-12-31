@@ -57,7 +57,7 @@ docker-build: ## Build Docker image
 docker-run: ## Run Docker container locally
 	@echo "$(GREEN)Running Docker container...$(NC)"
 	docker run --rm \
-		-e ANTHROPIC_API_KEY="$${ANTHROPIC_API_KEY}" \
+		-e LLM_GATEWAY_URL="$${LLM_GATEWAY_URL}" \
 		-v $$HOME/.kube:/home/agent/.kube:ro \
 		$(IMAGE_NAME):$(IMAGE_TAG) \
 		-command=health -namespace=$(NAMESPACE)
@@ -73,23 +73,11 @@ docker-push: docker-build ## Push Docker image to registry
 
 k8s-deploy-cronjob: ## Deploy CronJob to Kubernetes
 	@echo "$(GREEN)Deploying CronJob to Kubernetes...$(NC)"
-	@if ! kubectl get secret ai-agent-secret -n $(NAMESPACE) >/dev/null 2>&1; then \
-		echo "$(YELLOW)Creating secret...$(NC)"; \
-		kubectl create secret generic ai-agent-secret \
-			--from-literal=anthropic-api-key="$${ANTHROPIC_API_KEY}" \
-			-n $(NAMESPACE); \
-	fi
 	kubectl apply -f kubernetes/cronjob.yaml
 	@echo "$(GREEN)CronJob deployed!$(NC)"
 
 k8s-deploy-monitor: ## Deploy monitoring Deployment to Kubernetes
 	@echo "$(GREEN)Deploying monitor to Kubernetes...$(NC)"
-	@if ! kubectl get secret ai-agent-secret -n $(NAMESPACE) >/dev/null 2>&1; then \
-		echo "$(YELLOW)Creating secret...$(NC)"; \
-		kubectl create secret generic ai-agent-secret \
-			--from-literal=anthropic-api-key="$${ANTHROPIC_API_KEY}" \
-			-n $(NAMESPACE); \
-	fi
 	kubectl apply -f kubernetes/deployment.yaml
 	@echo "$(GREEN)Monitor deployed!$(NC)"
 
@@ -128,7 +116,7 @@ setup-systemd: install ## Setup systemd service (Linux only)
 	@echo "[Service]" | sudo tee -a /etc/systemd/system/ai-agent-monitor.service
 	@echo "Type=simple" | sudo tee -a /etc/systemd/system/ai-agent-monitor.service
 	@echo "User=$$USER" | sudo tee -a /etc/systemd/system/ai-agent-monitor.service
-	@echo "Environment=\"ANTHROPIC_API_KEY=$${ANTHROPIC_API_KEY}\"" | sudo tee -a /etc/systemd/system/ai-agent-monitor.service
+	@echo "Environment=\"LLM_GATEWAY_URL=$${LLM_GATEWAY_URL}\"" | sudo tee -a /etc/systemd/system/ai-agent-monitor.service
 	@echo "Environment=\"KUBECONFIG=$$HOME/.kube/config\"" | sudo tee -a /etc/systemd/system/ai-agent-monitor.service
 	@echo "ExecStart=/usr/local/bin/$(APP_NAME) -command=monitor -namespace=$(NAMESPACE) -interval=5m" | sudo tee -a /etc/systemd/system/ai-agent-monitor.service
 	@echo "Restart=always" | sudo tee -a /etc/systemd/system/ai-agent-monitor.service

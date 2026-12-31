@@ -47,6 +47,16 @@ type PipelineService struct {
 	// secrets seals engine=argo pipelines' webhook secrets; nil disables
 	// creating argo pipelines.
 	secrets *SecretBox
+
+	// Optional: commit statuses for platform runs (WithGitHost).
+	gitHost ports.GitHost
+	// defaultGitopsRepository fills platform environments with no gitops
+	// repository (see WithDefaultGitopsRepository).
+	defaultGitopsRepository string
+	runURL                  string
+
+	// Optional: run status announcements (WithNotifier).
+	notifier ports.RunNotifier
 }
 
 // NewPipelineService creates a PipelineService. secrets may be nil.
@@ -110,6 +120,21 @@ type CreatedPipeline struct {
 // secret), and gets a fresh webhook secret instead of a report token: argo
 // runs are reported by build-service only, never by a tenant-held token.
 func (s *PipelineService) CreatePipeline(ctx context.Context, tenantID string, p *domain.Pipeline) (*CreatedPipeline, error) {
+	// Platform pipelines verify webhooks with the platform-wide secret,
+	// so a tenant-facing caller must never be able to create one.
+	if tenantID == domain.PlatformTenantID {
+		return nil, fmt.Errorf("%w: tenant %q is reserved", ErrInvalid, tenantID)
+	}
+	return s.createPipeline(ctx, tenantID, p)
+}
+
+// CreatePlatformPipeline creates a pipeline owned by the platform itself.
+// Only for trusted platform callers (pipelines.yaml sync, super-admin).
+func (s *PipelineService) CreatePlatformPipeline(ctx context.Context, p *domain.Pipeline) (*CreatedPipeline, error) {
+	return s.createPipeline(ctx, domain.PlatformTenantID, p)
+}
+
+func (s *PipelineService) createPipeline(ctx context.Context, tenantID string, p *domain.Pipeline) (*CreatedPipeline, error) {
 	p.Repository = domain.NormalizeRepository(p.Repository)
 	if p.Engine == "" {
 		p.Engine = domain.EngineExternal
@@ -119,6 +144,9 @@ func (s *PipelineService) CreatePipeline(ctx context.Context, tenantID string, p
 	}
 	if p.Branches == nil {
 		p.Branches = []string{}
+	}
+	if p.Paths == nil {
+		p.Paths = []string{}
 	}
 	now := time.Now().UTC()
 	p.TenantID = tenantID
@@ -146,6 +174,11 @@ func (s *PipelineService) CreatePipeline(ctx context.Context, tenantID string, p
 	case domain.EngineArgo:
 		if err := validateArgoPipeline(p); err != nil {
 			return nil, err
+		}
+		if tenantID == domain.PlatformTenantID {
+			// Verified with the shared platform secret (WebhookService.
+			// WithPlatformSecret): no secret of its own to hand out.
+			break
 		}
 		secret, _, err := generateReportToken()
 		if err != nil {
@@ -191,13 +224,43 @@ func validateArgoPipeline(p *domain.Pipeline) error {
 			return fmt.Errorf("%w: unknown scan severity %q", ErrInvalid, sev)
 		}
 	}
+	if p.ImageRepo != "" && p.TenantID != domain.PlatformTenantID {
+		return fmt.Errorf("%w: only platform pipelines choose their image repository", ErrInvalid)
+	}
+	if p.TenantID != domain.PlatformTenantID && (len(p.BuildArgs) > 0 || p.TagSuffix != "") {
+		return fmt.Errorf("%w: build settings are for platform pipelines only", ErrInvalid)
+	}
+	if err := domain.ValidateBuildSettings(p.BuildArgs, p.TagSuffix); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	if p.BuildArgs == nil {
+		p.BuildArgs = map[string]string{} // stored as {}, not null
+	}
+	for _, pattern := range p.Paths {
+		if !domain.ValidPathPattern(pattern) {
+			return fmt.Errorf("%w: path filter %q is not a repository-relative glob", ErrInvalid, pattern)
+		}
+	}
 	if p.TestCommand != "" && p.TestImage == "" {
 		return fmt.Errorf("%w: a test command needs a test image", ErrInvalid)
 	}
 	seen := map[string]bool{}
 	for i := range p.Environments {
 		e := &p.Environments[i]
-		if e.Name == "" || e.AppID == "" || e.CloudSpaceID == "" {
+		if e.IsGitops() {
+			if p.TenantID != domain.PlatformTenantID {
+				return fmt.Errorf("%w: gitops environments are for platform pipelines only", ErrInvalid)
+			}
+			if e.Name == "" || e.GitopsRepository == "" || e.GitopsPath == "" || e.ImageName == "" ||
+				e.Namespace == "" || e.Deployment == "" {
+				return fmt.Errorf("%w: environment %d needs a name, gitops repository, path, image name, namespace and deployment", ErrInvalid, i+1)
+			}
+			if e.GitopsBranch == "" {
+				e.GitopsBranch = "main"
+			}
+		} else if e.Target != "" {
+			return fmt.Errorf("%w: environment %d: unknown target %q", ErrInvalid, i+1, e.Target)
+		} else if e.Name == "" || e.AppID == "" || e.CloudSpaceID == "" {
 			return fmt.Errorf("%w: environment %d needs a name, app and Cloud Space", ErrInvalid, i+1)
 		}
 		if seen[e.Name] {
@@ -236,6 +299,8 @@ type PipelineChanges struct {
 	Branch            *string
 	Provider          *domain.GitProvider
 	Branches          *[]string
+	Paths             *[]string
+	TriggerEvents     *[]string
 	DockerfilePath    *string
 	BuildContext      *string
 	TestImage         *string
@@ -243,7 +308,12 @@ type PipelineChanges struct {
 	ScanSeverity      *string
 	ScanIgnoreUnfixed *bool
 	SignImage         *bool
-	Environments      *[]domain.PipelineEnvironment
+	// ImageRepo: platform pipelines only (validateArgoPipeline).
+	ImageRepo *string
+	// BuildArgs (replaced as a whole) and TagSuffix: platform pipelines only.
+	BuildArgs    *map[string]string
+	TagSuffix    *string
+	Environments *[]domain.PipelineEnvironment
 }
 
 // UpdatePipeline applies changes to a pipeline and returns the updated
@@ -271,11 +341,22 @@ func (s *PipelineService) UpdatePipeline(ctx context.Context, tenantID, id strin
 		if c.Branches != nil {
 			p.Branches = *c.Branches
 		}
+		if c.Paths != nil {
+			p.Paths = *c.Paths
+		}
+		if c.TriggerEvents != nil {
+			p.TriggerEvents = *c.TriggerEvents
+		}
 		set(&p.DockerfilePath, c.DockerfilePath)
 		set(&p.BuildContext, c.BuildContext)
 		set(&p.TestImage, c.TestImage)
 		set(&p.TestCommand, c.TestCommand)
 		set(&p.ScanSeverity, c.ScanSeverity)
+		set(&p.ImageRepo, c.ImageRepo)
+		set(&p.TagSuffix, c.TagSuffix)
+		if c.BuildArgs != nil {
+			p.BuildArgs = *c.BuildArgs
+		}
 		if c.ScanIgnoreUnfixed != nil {
 			p.ScanIgnoreUnfixed = *c.ScanIgnoreUnfixed
 		}
@@ -343,6 +424,39 @@ func (s *PipelineService) ListPipelines(ctx context.Context, tenantID, clusterID
 	return s.repo.ListPipelines(ctx, tenantID, clusterID, page, limit)
 }
 
+// PipelineWithLatestRun is a pipeline and its newest run; LatestRun is
+// nil (JSON null) when the pipeline has never run.
+type PipelineWithLatestRun struct {
+	*domain.Pipeline
+	LatestRun *domain.PipelineRun `json:"latest_run"`
+}
+
+// ListPipelinesWithLatestRun is ListPipelines with each pipeline's newest
+// run, so a list page needs one request instead of one per pipeline.
+func (s *PipelineService) ListPipelinesWithLatestRun(ctx context.Context, tenantID, clusterID string, page, limit int) ([]PipelineWithLatestRun, error) {
+	ps, err := s.ListPipelines(ctx, tenantID, clusterID, page, limit)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(ps))
+	for _, p := range ps {
+		ids = append(ids, p.ID)
+	}
+	runs, err := s.repo.LatestRuns(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byPipeline := make(map[string]*domain.PipelineRun, len(runs))
+	for _, r := range runs {
+		byPipeline[r.PipelineID] = r
+	}
+	out := make([]PipelineWithLatestRun, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, PipelineWithLatestRun{Pipeline: p, LatestRun: byPipeline[p.ID]})
+	}
+	return out, nil
+}
+
 // DeletePipeline removes a pipeline definition, scoped to tenantID.
 func (s *PipelineService) DeletePipeline(ctx context.Context, tenantID, id string) error {
 	return s.repo.DeletePipeline(ctx, tenantID, id)
@@ -359,6 +473,7 @@ func (s *PipelineService) CreateRun(ctx context.Context, run *domain.PipelineRun
 		return fmt.Errorf("create run: %w", err)
 	}
 	s.publishRun(ctx, run)
+	s.reportCommitStatus(ctx, run)
 	return nil
 }
 
@@ -421,12 +536,15 @@ func (s *PipelineService) UpdateRun(ctx context.Context, id string, u domain.Run
 	if err != nil {
 		return ErrNotFound
 	}
+	previous := before.Status
 	if err := s.repo.UpdateRun(ctx, id, u); err != nil {
 		return err
 	}
-	if u.Status != "" && u.Status != before.Status {
+	if u.Status != "" && u.Status != previous {
 		if after, err := s.repo.GetRun(ctx, id); err == nil {
 			s.publishRun(ctx, after)
+			s.reportCommitStatus(ctx, after)
+			s.notifyRun(ctx, after, previous)
 		}
 	}
 	return nil

@@ -201,6 +201,15 @@ func (r *memExecRepo) UpdateExecution(ctx context.Context, e *domain.PipelineExe
 	r.m[e.RunID] = e
 	return nil
 }
+func (r *memExecRepo) ListActiveExecutions(ctx context.Context, tenantID string) ([]*domain.PipelineExecution, error) {
+	var out []*domain.PipelineExecution
+	for _, e := range r.m {
+		if e.TenantID == tenantID && (e.Status == domain.RunQueued || e.Status == domain.RunRunning) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
 
 type fakeEngine struct {
 	submitted []ports.WorkflowSubmission

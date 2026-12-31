@@ -10,7 +10,6 @@ import (
 
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/agents"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/ai/tools"
-	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/adapters/aicredential"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/domain"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/gate"
 	"github.com/tantiliumlabs/cloudrunner/agents/agent-runtime/internal/core/policy"
@@ -22,7 +21,26 @@ type memRepo struct {
 	mu    sync.Mutex
 	calls []*domain.AgentToolCall
 	msgs  []*domain.AgentMessage
+	// checkpoint of the one run a test executes
+	cp     []byte
+	cpIter int
+	cpSave int
 }
+
+func (m *memRepo) SaveCheckpoint(_ context.Context, _ string, it int, b []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cp, m.cpIter = b, it
+	m.cpSave++
+	return nil
+}
+func (m *memRepo) LoadCheckpoint(context.Context, string) ([]byte, int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.cp, m.cpIter, nil
+}
+func (m *memRepo) DeleteCheckpoint(context.Context, string) error { m.cp = nil; return nil }
+func (m *memRepo) PruneCheckpoints(context.Context) (int, error)  { return 0, nil }
 
 func (m *memRepo) CreateRun(context.Context, *domain.AgentRun) error        { return nil }
 func (m *memRepo) UpdateRun(context.Context, *domain.AgentRun) error        { return nil }
@@ -50,13 +68,6 @@ func (m *memRepo) SaveToolCall(_ context.Context, tc *domain.AgentToolCall) erro
 	return nil
 }
 
-type fixedKey struct{ res aicredential.ResolveResult }
-
-func (f fixedKey) Resolve(context.Context, string) (*aicredential.ResolveResult, error) {
-	r := f.res
-	return &r, nil
-}
-
 // newTestRunner serves every tier from m, presented as a Claude model so the
 // runner resolves the Anthropic key as it would in production.
 func newTestRunner(t *testing.T, m *llm.Scripted, g *gate.Gate) (*StreamingRunner, *memRepo) {
@@ -66,7 +77,7 @@ func newTestRunner(t *testing.T, m *llm.Scripted, g *gate.Gate) (*StreamingRunne
 	gw := llm.NewRouter([]llm.Model{m}, map[llm.Tier][]string{
 		llm.TierFast: {m.Name()}, llm.TierStandard: {m.Name()}, llm.TierDeep: {m.Name()},
 	})
-	r, err := NewStreamingRunner(gw, &tools.ServiceURLs{}, repo, fixedKey{aicredential.ResolveResult{APIKey: "tenant-key"}}, g)
+	r, err := NewStreamingRunner(gw, &tools.ServiceURLs{}, repo, g)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +170,7 @@ func TestExecuteTenantRunOnScriptedModel(t *testing.T) {
 	m := llm.NewScripted(
 		llm.Step{
 			Text:  "Checking pods.",
-			Calls: []llm.ToolCall{llm.Call("c1", "get_pod_metrics", map[string]string{"namespace": "someone-else"})},
+			Calls: []llm.ToolCall{llm.Call("c1", "get_app_memory_trend", map[string]string{"namespace": "someone-else"})},
 			Usage: llm.Usage{InputTokens: 1000, OutputTokens: 50},
 		},
 		llm.Step{Text: "All good.", Usage: llm.Usage{InputTokens: 1200, OutputTokens: 20, CacheReadTokens: 900}},
@@ -173,7 +184,7 @@ func TestExecuteTenantRunOnScriptedModel(t *testing.T) {
 	events := drain(sink)
 
 	req := m.Requests[0]
-	if req.Keys["anthropic"] != "tenant-key" || req.Tier != llm.TierStandard || !req.Thinking {
+	if req.Tier != llm.TierStandard || !req.Thinking {
 		t.Fatalf("request %+v", req)
 	}
 	for _, spec := range req.Tools {
@@ -219,22 +230,6 @@ func TestExecuteRecordsTokensWhenTheRunFails(t *testing.T) {
 	if run.TokensUsed != 840 {
 		t.Fatalf("tokens %d, want 840", run.TokensUsed)
 	}
-}
-
-func TestExecuteSkipsCredentialLookupForNonAnthropicTier(t *testing.T) {
-	m := llm.NewScripted(llm.Step{Text: "ok"})
-	m.Ref = "local/qwen3"
-	repo := &memRepo{}
-	gw := llm.NewRouter([]llm.Model{m}, map[llm.Tier][]string{llm.TierStandard: {"local/qwen3"}})
-	r, err := NewStreamingRunner(gw, &tools.ServiceURLs{}, repo, fixedKey{aicredential.ResolveResult{NotConfigured: true}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sink := make(chan domain.SSEEvent, 8)
-	if err := r.Execute(context.Background(), &domain.AgentRun{ID: "r", AgentType: domain.AgentTypeSRE, Prompt: "x"}, sink); err != nil {
-		t.Fatalf("local model run should not need an Anthropic key: %v", err)
-	}
-	drain(sink)
 }
 
 // A change proposed after the agent read steering text reaches the approver

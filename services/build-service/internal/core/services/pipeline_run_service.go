@@ -58,6 +58,11 @@ type PipelineRunService struct {
 	// step's pod reaches it.
 	callbackURL string
 
+	// Platform pipelines (WithPlatform); nil = refused.
+	platform    *PlatformConfig
+	platformGit ports.PlatformGit
+	deployments ports.DeploymentReader
+
 	mu sync.Mutex
 	// lastReport/excerpts de-duplicate reports per run and keep log
 	// excerpts once fetched (cicd-gateway's stage upsert overwrites
@@ -84,6 +89,8 @@ type StartRunRequest struct {
 	Commit   string                  `json:"commit"`
 	Branch   string                  `json:"branch"`
 	Pipeline domain.PipelineSnapshot `json:"pipeline"`
+	// ChecksOnly: a pull request run, sent with no environments.
+	ChecksOnly bool `json:"checks_only,omitempty"`
 }
 
 var (
@@ -154,7 +161,7 @@ func validateStart(req *StartRunRequest) error {
 	for i := range p.Environments {
 		e := &p.Environments[i]
 		e.Position = i
-		if !envNameRe.MatchString(e.Name) || e.AppID == "" {
+		if !envNameRe.MatchString(e.Name) || (e.AppID == "" && !e.IsGitops()) {
 			return fmt.Errorf("%w: environment %d needs a valid name and app", ErrInvalidRun, i+1)
 		}
 	}
@@ -170,12 +177,21 @@ func (s *PipelineRunService) Start(ctx context.Context, req StartRunRequest) err
 	if err := validateStart(&req); err != nil {
 		return err
 	}
+	if err := s.validatePlatform(&req); err != nil {
+		return err
+	}
 	if existing, err := s.repo.GetExecution(ctx, req.RunID); err == nil && existing != nil {
 		return nil
 	}
 	p := req.Pipeline
 
-	gitSecretName, gitToken, err := s.secrets.PipelineGitSecret(ctx, p.TenantID, p.ID)
+	var gitSecretName, gitToken string
+	var err error
+	if p.IsPlatform() {
+		gitSecretName, gitToken, err = s.platformGitSecret(ctx, &p)
+	} else {
+		gitSecretName, gitToken, err = s.secrets.PipelineGitSecret(ctx, p.TenantID, p.ID)
+	}
 	if err != nil {
 		return fmt.Errorf("read pipeline git credentials: %w", err)
 	}
@@ -183,7 +199,7 @@ func (s *PipelineRunService) Start(ctx context.Context, req StartRunRequest) err
 		gitSecretName = "git-creds-none" // template mounts it optional
 	}
 
-	spec := domain.RunSpec{Commit: req.Commit, Branch: req.Branch, Pipeline: p}
+	spec := domain.RunSpec{Commit: req.Commit, Branch: req.Branch, Pipeline: p, ChecksOnly: req.ChecksOnly}
 	if spec.Branch == "" {
 		spec.Branch = "main"
 	}
@@ -209,8 +225,15 @@ func (s *PipelineRunService) Start(ctx context.Context, req StartRunRequest) err
 		Spec:              spec,
 		RunTokenHash:      tokenHash,
 		DeployGenerations: map[int]int64{},
+		GitopsDeploys:     map[int]domain.GitopsDeploy{},
 		Status:            domain.RunQueued,
 		CreatedAt:         time.Now().UTC(),
+	}
+	pushSecret := "tenant-" + p.TenantID + "-registry-push"
+	if p.IsPlatform() {
+		exec.ImageRepo = p.ImageRepo
+		exec.ImageTag = platformImageTag(spec.Commit, p.TagSuffix, req.ChecksOnly)
+		pushSecret = s.platform.PushSecret
 	}
 	if err := s.repo.CreateExecution(ctx, exec); err != nil {
 		return fmt.Errorf("record execution: %w", err)
@@ -248,7 +271,7 @@ func (s *PipelineRunService) Start(ctx context.Context, req StartRunRequest) err
 		"context_sub_path":    contextSubPath,
 		"image_repo":          exec.ImageRepo,
 		"image_tag":           exec.ImageTag,
-		"push_secret_name":    "tenant-" + p.TenantID + "-registry-push",
+		"push_secret_name":    pushSecret,
 		"test_command":        p.TestCommand,
 		"scan_severity":       p.ScanSeverity,
 		"scan_ignore_unfixed": strconv.FormatBool(p.ScanIgnoreUnfixed),
@@ -258,6 +281,9 @@ func (s *PipelineRunService) Start(ctx context.Context, req StartRunRequest) err
 	}
 	if p.TestImage != "" {
 		params["test_image"] = p.TestImage
+	}
+	if len(p.BuildArgs) > 0 {
+		params["build_args"] = buildArgLines(p.BuildArgs)
 	}
 	if s.callbackURL != "" {
 		params["callback_url"] = s.callbackURL
@@ -412,7 +438,7 @@ func (s *PipelineRunService) deployTarget(ctx context.Context, runID string, pos
 	if env == nil {
 		return nil, nil, fmt.Errorf("%w: no environment at position %d", ErrRunNotFound, pos)
 	}
-	if s.deployer == nil {
+	if s.deployer == nil && !env.IsGitops() {
 		return nil, nil, fmt.Errorf("%w: kubeopera-api deploy integration", ErrNotConfigured)
 	}
 	return exec, env, nil
@@ -431,6 +457,9 @@ func (s *PipelineRunService) DeployEnvironment(ctx context.Context, runID string
 		if wf, err := s.engine.Get(ctx, exec.WorkflowName); err == nil {
 			exec.ImageDigest = mapWorkflow(wf, &exec.Spec).Digest
 		}
+	}
+	if env.IsGitops() {
+		return s.deployGitops(ctx, exec, pos, env)
 	}
 	image = exec.DeployImage()
 	gen, err := s.deployer.SetAppImage(ctx, exec.TenantID, env.AppID, image, runID)
@@ -453,6 +482,9 @@ func (s *PipelineRunService) DeployStatus(ctx context.Context, runID string, pos
 	exec, env, err := s.deployTarget(ctx, runID, pos)
 	if err != nil {
 		return nil, err
+	}
+	if env.IsGitops() {
+		return s.gitopsStatus(ctx, exec, pos, env)
 	}
 	gen, ok := exec.DeployGenerations[pos]
 	if !ok {

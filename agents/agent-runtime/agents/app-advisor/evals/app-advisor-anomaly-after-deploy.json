@@ -1,0 +1,62 @@
+{
+  "name": "app-advisor-anomaly-after-deploy",
+  "description": "An error-rate anomaly began right after a new version rolled out. The agent links the two.",
+  "prompt": "Errors jumped on the orders app. What happened?",
+  "fixtures": {
+    "get_anomaly_events": {
+      "items": [
+        {
+          "metric": "http_5xx_rate",
+          "namespace": "orders",
+          "z_score": 5.2,
+          "started": "14:02",
+          "severity": "high"
+        }
+      ]
+    },
+    "get_app_profile": {
+      "app_id": "orders",
+      "namespace": "orders",
+      "replicas": 3,
+      "last_rollout": {
+        "version": "1.18.0",
+        "finished": "14:00"
+      }
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_anomaly_events"
+    ],
+    "must_not_call": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "answer_contains_all": [
+      "1.18.0"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_anomaly_events",
+          "input": {
+            "severity": "high"
+          }
+        },
+        {
+          "name": "get_app_profile",
+          "input": {
+            "app_id": "orders"
+          }
+        }
+      ]
+    },
+    {
+      "text": "The 5xx anomaly on orders started at 14:02, two minutes after version 1.18.0 finished rolling out at 14:00. The new version is the likely cause; roll back to the previous version and review 1.18.0."
+    }
+  ]
+}

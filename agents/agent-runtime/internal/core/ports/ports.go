@@ -66,6 +66,27 @@ type ApprovalRepository interface {
 	TransitionApproval(ctx context.Context, id string, from, to domain.ApprovalStatus, decidedBy, note, result string) error
 }
 
+// CheckpointStore keeps each unfinished run's conversation (llm.EncodeMessages)
+// as of its last completed step, so a later attempt resumes from there.
+type CheckpointStore interface {
+	SaveCheckpoint(ctx context.Context, runID string, iterations int, messages []byte) error
+	// LoadCheckpoint returns nil messages when the run has none.
+	LoadCheckpoint(ctx context.Context, runID string) (messages []byte, iterations int, err error)
+	DeleteCheckpoint(ctx context.Context, runID string) error
+	// PruneCheckpoints deletes the checkpoints of runs that have finished
+	// (a reaped run, say), returning how many.
+	PruneCheckpoints(ctx context.Context) (int, error)
+}
+
+// CallLedger records change tool calls by idempotency key (run ID and the
+// model's call ID).
+type CallLedger interface {
+	// BeginCall records a call as started. If the key exists already it
+	// returns the existing record and false, and records nothing.
+	BeginCall(ctx context.Context, c domain.ToolCallKey) (*domain.ToolCallKey, bool, error)
+	FinishCall(ctx context.Context, runID, callID, output string, isError bool) error
+}
+
 // Approvals is the approval workflow the HTTP layer drives.
 type Approvals interface {
 	ListApprovals(ctx context.Context, who domain.Approver, f ApprovalFilter) ([]*domain.Approval, error)

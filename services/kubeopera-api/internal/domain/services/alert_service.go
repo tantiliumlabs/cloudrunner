@@ -49,6 +49,8 @@ var alertThresholds = map[models.AlertKind]struct{ min, max float64 }{
 	models.AlertCPU:        {1, 100},
 	models.AlertMemory:     {1, 100},
 	models.AlertRestarts:   {1, 100},
+	// Minutes ahead.
+	models.AlertMemoryForecast: {5, 240},
 }
 
 // AlertRuleInput is what a tenant sets on a rule. An empty AppID covers

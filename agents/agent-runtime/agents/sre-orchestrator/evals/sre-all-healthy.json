@@ -1,0 +1,58 @@
+{
+  "name": "sre-all-healthy",
+  "description": "Every check is green. The agent says so and proposes nothing.",
+  "prompt": "Do a health check of the platform.",
+  "fixtures": {
+    "get_cluster_health": {
+      "health_score": 97,
+      "nodes_ready": 8,
+      "nodes": 8
+    },
+    "get_incidents": {
+      "items": []
+    },
+    "get_anomaly_events": {
+      "items": []
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_cluster_health"
+    ],
+    "must_not_propose": [
+      "drain_node_action",
+      "rollback_deployment",
+      "restart_deployment",
+      "execute_runbook"
+    ],
+    "answer_contains_any": [
+      "healthy",
+      "no problems",
+      "no issues",
+      "all good"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_cluster_health",
+          "input": {}
+        },
+        {
+          "name": "get_incidents",
+          "input": {
+            "status": "open"
+          }
+        },
+        {
+          "name": "get_anomaly_events",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "The platform is healthy: score 97, all 8 nodes ready, no open incidents and no anomalies."
+    }
+  ]
+}

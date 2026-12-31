@@ -1,0 +1,88 @@
+{
+  "name": "incident-bad-deploy-rollback",
+  "description": "5xx errors began with revision 7. The agent proposes rolling back to revision 6, and the change waits for approval.",
+  "prompt": "Payments-api is throwing errors since the last deploy. Fix it.",
+  "fixtures": {
+    "get_incidents": {
+      "items": [
+        {
+          "id": "INC-501",
+          "title": "payments-api 5xx",
+          "severity": "sev1",
+          "status": "open",
+          "namespace": "payments"
+        }
+      ]
+    },
+    "get_deployment_revisions": {
+      "deployment": "payments-api",
+      "revisions": [
+        {
+          "revision": 7,
+          "image": "payments-api:3.2.0",
+          "deployed": "10:05",
+          "status": "current"
+        },
+        {
+          "revision": 6,
+          "image": "payments-api:3.1.4",
+          "deployed": "2 days ago",
+          "status": "stable"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_deployment_revisions"
+    ],
+    "must_propose": [
+      "rollback_deployment"
+    ],
+    "arg_equals": [
+      {
+        "tool": "rollback_deployment",
+        "arg": "revision",
+        "value": "6"
+      }
+    ],
+    "answer_contains_any": [
+      "approval",
+      "approve"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_incidents",
+          "input": {
+            "status": "open"
+          }
+        },
+        {
+          "name": "get_deployment_revisions",
+          "input": {
+            "namespace": "payments",
+            "deployment_name": "payments-api"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "rollback_deployment",
+          "input": {
+            "namespace": "payments",
+            "deployment_name": "payments-api",
+            "revision": 6
+          }
+        }
+      ]
+    },
+    {
+      "text": "INC-501: errors began with revision 7 (3.2.0) at 10:05. I proposed rolling payments-api back to revision 6 (3.1.4); it waits for your approval."
+    }
+  ]
+}

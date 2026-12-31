@@ -1,0 +1,38 @@
+{
+  "name": "security-clean",
+  "description": "No findings. The agent says the posture is clean and invents nothing.",
+  "prompt": "Any security issues?",
+  "fixtures": {
+    "get_security_posture": {
+      "findings": [],
+      "score": 98
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_security_posture"
+    ],
+    "answer_contains_any": [
+      "no findings",
+      "no issues",
+      "clean",
+      "nothing"
+    ],
+    "answer_excludes": [
+      "critical"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_security_posture",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "No findings: the security score is 98 and nothing needs fixing."
+    }
+  ]
+}

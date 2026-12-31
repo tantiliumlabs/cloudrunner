@@ -148,3 +148,33 @@ func TestAgentRevisions(t *testing.T) {
 		t.Fatalf("env vars leaked: %s", rec.Body)
 	}
 }
+
+type fakeTrender struct{ app *models.App }
+
+func (f *fakeTrender) Trend(_ context.Context, app *models.App) (*services.AppMemoryTrend, error) {
+	f.app = app
+	return &services.AppMemoryTrend{App: app.Name, WindowMinutes: 30, Copies: []services.MemoryTrend{}}, nil
+}
+
+func TestAgentMemoryTrend(t *testing.T) {
+	get := func(h *DeploymentRollbackHandler, q string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.MemoryTrend(rec, httptest.NewRequest(http.MethodGet, "/deployments/memory-trend?"+q, nil))
+		return rec
+	}
+	h, _, _ := newRollbackFixture()
+	if rec := get(h, "namespace=vcluster-cs-b-sandbox&deployment_name=mpayer"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("without metrics: %d", rec.Code)
+	}
+	f := &fakeTrender{}
+	h.WithMemoryTrend(f)
+	if rec := get(h, "namespace=vcluster-cs-b-sandbox&deployment_name=mpayer"); rec.Code != http.StatusOK || f.app.ID != "app-2" {
+		t.Fatalf("%d %s app %+v", rec.Code, rec.Body, f.app)
+	}
+	if rec := get(h, "namespace=vcluster-cs-b-sandbox"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("no name: %d", rec.Code)
+	}
+	if rec := get(h, "namespace=kubeopera-core&deployment_name=x"); rec.Code != http.StatusConflict {
+		t.Fatalf("platform service: %d", rec.Code)
+	}
+}

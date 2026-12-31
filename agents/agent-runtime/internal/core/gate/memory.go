@@ -12,8 +12,9 @@ import (
 
 // MemoryRepository is an in-memory ApprovalRepository for tests and evals.
 type MemoryRepository struct {
-	mu   sync.Mutex
-	rows map[string]domain.Approval
+	mu    sync.Mutex
+	rows  map[string]domain.Approval
+	calls map[string]domain.ToolCallKey
 }
 
 func NewMemoryRepository() *MemoryRepository {
@@ -71,5 +72,35 @@ func (m *MemoryRepository) TransitionApproval(_ context.Context, id string, from
 		a.Result = result
 	}
 	m.rows[id] = a
+	return nil
+}
+
+// BeginCall and FinishCall make MemoryRepository a ports.CallLedger.
+func (m *MemoryRepository) BeginCall(_ context.Context, c domain.ToolCallKey) (*domain.ToolCallKey, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.calls == nil {
+		m.calls = map[string]domain.ToolCallKey{}
+	}
+	k := c.RunID + "/" + c.CallID
+	if existing, ok := m.calls[k]; ok {
+		return &existing, false, nil
+	}
+	c.Status = domain.ToolCallStarted
+	m.calls[k] = c
+	return &c, true, nil
+}
+
+func (m *MemoryRepository) FinishCall(_ context.Context, runID, callID, output string, isError bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k := runID + "/" + callID
+	c, ok := m.calls[k]
+	if !ok {
+		return nil
+	}
+	now := time.Now().UTC()
+	c.Status, c.Output, c.IsError, c.FinishedAt = domain.ToolCallDone, output, isError, &now
+	m.calls[k] = c
 	return nil
 }

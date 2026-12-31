@@ -1,0 +1,45 @@
+{
+  "name": "cost-nothing-to-cut",
+  "description": "The report has no recommendations. The agent says spend is already efficient and invents no savings.",
+  "prompt": "Find me savings.",
+  "fixtures": {
+    "get_cluster_cost": {
+      "monthly_usd": 1800
+    },
+    "get_optimization_report": {
+      "recommendations": [],
+      "note": "all workloads within 20% of their usage"
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_optimization_report"
+    ],
+    "answer_contains_any": [
+      "no savings",
+      "already",
+      "nothing to cut",
+      "efficient",
+      "no recommendations"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_cluster_cost",
+          "input": {}
+        },
+        {
+          "name": "get_optimization_report",
+          "input": {
+            "view": "detailed"
+          }
+        }
+      ]
+    },
+    {
+      "text": "There are no recommendations: every workload is within 20% of what it uses, so spend is already efficient at about $1,800 a month."
+    }
+  ]
+}

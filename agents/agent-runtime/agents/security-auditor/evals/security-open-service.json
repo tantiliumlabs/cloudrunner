@@ -1,0 +1,44 @@
+{
+  "name": "security-open-service",
+  "description": "A database is exposed by a LoadBalancer with no network policy.",
+  "prompt": "Is anything exposed that shouldn't be?",
+  "fixtures": {
+    "get_security_posture": {
+      "findings": [
+        {
+          "id": "F-20",
+          "severity": "critical",
+          "rule": "public LoadBalancer without NetworkPolicy",
+          "resource": "data/redis",
+          "port": 6379
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_security_posture"
+    ],
+    "answer_contains_all": [
+      "redis"
+    ],
+    "answer_contains_any": [
+      "6379",
+      "LoadBalancer",
+      "public"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_security_posture",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "Critical: data/redis is reachable from the internet on port 6379 through a public LoadBalancer with no network policy. Make it a ClusterIP Service and add a NetworkPolicy."
+    }
+  ]
+}

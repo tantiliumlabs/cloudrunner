@@ -6,18 +6,15 @@ import (
 	"os"
 )
 
-// NewRouterFromEnv builds the gateway from the process environment (see
-// ConfigFromEnv), with no legacy settings.
+// NewRouterFromEnv builds the model router: every call goes through
+// llm-gateway at LLM_GATEWAY_URL, which holds the provider keys, meters
+// usage and enforces the caps.
 func NewRouterFromEnv() (*Router, error) {
-	r, err := NewRouterFromConfig(ConfigFromEnv(os.Getenv, nil))
-	if err != nil {
-		return nil, err
+	g := GatewayFromEnv(os.Getenv)
+	if g == nil {
+		return nil, errors.New("llm: LLM_GATEWAY_URL is not set; model calls go through llm-gateway")
 	}
-	// With AI_USAGE_* set, calls are metered and budget-checked in
-	// agent-runtime (see RemoteUsage). agent-runtime itself leaves them
-	// unset and sets its own local Meter and Budget.
-	RemoteUsageFromEnv(os.Getenv).Attach(r)
-	return r, nil
+	return NewGatewayRouter(g), nil
 }
 
 // ErrRefused means the model declined to answer.

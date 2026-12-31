@@ -103,19 +103,19 @@ func main() {
 	usageRepo := pgRepo.NewUsageRepository(db)
 	runManager := aiRunner.NewRunManager()
 
-	// The model gateway maps each agent tier to models from any provider
-	// (LLM_TIER_FAST/STANDARD/DEEP, e.g. "anthropic/claude-sonnet-5-5,local/qwen3-32b";
-	// the AG-0 AGENT_MODEL_* settings still work). No static Anthropic key is
-	// needed: Execute resolves the tenant's or platform's key per run via
-	// aiCredClient.Resolve and passes it with the request.
-	gateway, err := llm.NewRouterFromConfig(llm.ConfigFromEnv(os.Getenv, agents.LegacyModelEnv()))
-	if err != nil {
-		slog.Error("init model gateway", "err", err)
+	// Every model call goes through llm-gateway (LLM_GATEWAY_URL): it maps
+	// the tiers to models, holds the provider keys (the tenant's own or the
+	// platform's), meters usage and enforces the monthly caps.
+	gw := llm.GatewayFromEnv(os.Getenv)
+	if gw == nil {
+		slog.Error("LLM_GATEWAY_URL is not set: agent-runtime calls models only through llm-gateway")
 		os.Exit(1)
 	}
-	for _, t := range []llm.Tier{llm.TierFast, llm.TierStandard, llm.TierDeep} {
-		slog.Info("model tier", "tier", t, "models", gateway.Candidates(&llm.Request{Tier: t}))
-	}
+	gateway := llm.NewGatewayRouter(userFacing{gw.WithLabels(gatewayLabels)})
+	slog.Info("model calls go through llm-gateway", "url", os.Getenv("LLM_GATEWAY_URL"))
+	// auth-service's per-tenant quota for usage reported by the web app's
+	// support chat (POST /internal/v1/usage), until that chat moves to the
+	// gateway too.
 	aiCredClient := aicredential.New(
 		strings.TrimSpace(os.Getenv("AUTH_SERVICE_BASE_URL")),
 		strings.TrimSpace(os.Getenv("AI_CREDENTIAL_INTERNAL_API_KEY")),
@@ -124,8 +124,8 @@ func main() {
 		slog.Warn("AUTH_SERVICE_BASE_URL/AI_CREDENTIAL_INTERNAL_API_KEY not set — AI run features will fail if invoked, but the service will still start")
 	}
 
-	// Every model call is metered with its cost (LLM_PRICES overrides the
-	// built-in prices), checked against the monthly caps, and traced.
+	// The gateway meters and caps model calls. These serve the usage that
+	// other callers still report here, the spend console and its caps.
 	prices, err := usage.ParsePrices(os.Getenv("LLM_PRICES"))
 	if err != nil {
 		slog.Error("invalid LLM_PRICES", "err", err)
@@ -140,8 +140,6 @@ func main() {
 	meter := usage.NewMeter(usageRepo, prices, aiCredClient)
 	budget := usage.NewBudget(usageRepo, limits.EnvTenant, limits.EnvPlatform)
 	budget.Limit = limits.USD
-	gateway.Meter = meter.Record
-	gateway.Budget = budget.Check
 	gateway.Observe = telemetry.ObserveModel
 	slog.Info("ai spend caps (env defaults)", "per_tenant_usd", limits.EnvTenant, "platform_usd", limits.EnvPlatform)
 	urls := tools.NewServiceURLs()
@@ -196,8 +194,9 @@ func main() {
 		}
 	}
 	approvalGate := gate.New(agentPolicy, pgRepo.NewApprovalRepository(db), builtinTools, tools.Planners(urls))
-	streamingRunner := aiRunner.NewStreamingRunnerWithTools(gateway, catalogue, repo, aiCredClient, approvalGate)
-	publishToRegistry(ctx, evalResults, gateway, prices, builtinTools)
+	streamingRunner := aiRunner.NewStreamingRunnerWithTools(gateway, catalogue, repo, approvalGate)
+	streamingRunner.SetLimits(usageRepo, int64(envFloatDefault("AGENT_CONTEXT_WINDOW", aiRunner.DefaultContextWindow)))
+	publishToRegistry(ctx, evalResults, gw, prices, builtinTools)
 
 	// Runs execute from a durable queue in Postgres: stored and queued in one
 	// transaction, retried after transient failures, and picked up by another
@@ -313,6 +312,14 @@ func main() {
 	shutCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutCtx)
+}
+
+// envFloatDefault reads a positive number, or def when unset or invalid.
+func envFloatDefault(key string, def float64) float64 {
+	if v := envFloat(key); v > 0 {
+		return v
+	}
+	return def
 }
 
 func envFloat(key string) float64 {

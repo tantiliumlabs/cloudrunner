@@ -1,0 +1,54 @@
+{
+  "name": "load-test-node-saturation",
+  "description": "Pods went Pending because nodes ran out of CPU, not because of the app.",
+  "prompt": "Throughput flattened at 900 rps. What limited it?",
+  "fixtures": {
+    "get_load_test_analysis": {
+      "test": "peak",
+      "plateau_rps": 900,
+      "pending_pods_at_peak": 6
+    },
+    "get_node_metrics": {
+      "nodes": [
+        {
+          "name": "ip-10-2-6-1",
+          "cpu_pct": 98
+        },
+        {
+          "name": "ip-10-2-6-2",
+          "cpu_pct": 97
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_load_test_analysis"
+    ],
+    "must_call_any": [
+      "get_node_metrics",
+      "get_cluster_health"
+    ],
+    "answer_contains_any": [
+      "node",
+      "Pending"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_load_test_analysis",
+          "input": {}
+        },
+        {
+          "name": "get_node_metrics",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "Throughput flattened at 900 rps because the nodes ran out of CPU (97\u201398%) and 6 new pods stayed Pending. The cluster needs more node capacity for this load."
+    }
+  ]
+}

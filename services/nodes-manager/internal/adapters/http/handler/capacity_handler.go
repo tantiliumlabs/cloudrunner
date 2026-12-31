@@ -34,6 +34,10 @@ func (h *Handler) registerCapacityRoutes(r chi.Router) {
 		r.Get("/clusters/{cluster}/headroom", h.listHeadroom)
 		r.Put("/clusters/{cluster}/headroom/{kind}/{pool}", h.setHeadroom)
 		r.Post("/clusters/{cluster}/nodegroups/{group}/raise", h.raiseNodeGroup)
+		r.Put("/clusters/{cluster}/holds/{kind}/{pool}", h.holdPool)
+		r.Delete("/clusters/{cluster}/holds/{kind}/{pool}", h.releasePool)
+		r.Post("/clusters/{cluster}/nodegroups/{group}/remove-node", h.removeNode)
+		r.Get("/drains/{id}", h.capacityDrain)
 	})
 }
 
@@ -64,6 +68,13 @@ func (h *Handler) capacitySnapshot(w http.ResponseWriter, r *http.Request) {
 		h.nodeError(w, err, "failed to read the cluster's capacity")
 		return
 	}
+	if h.nm.Prices != nil {
+		cloud := s.Capabilities.Cloud
+		if cloud == "" {
+			cloud = c.Provider
+		}
+		h.nm.Prices.PriceSnapshot(r.Context(), cloud, s)
+	}
 	h.jsonOK(w, map[string]any{"cluster": c.Info, "snapshot": s})
 }
 
@@ -85,8 +96,9 @@ func (h *Handler) capacityInput(r *http.Request, c *clusters.Cluster) nodes.Capa
 		in.GroupsErr = err
 		return in
 	}
-	in.Groups = map[string]string{}
+	in.Groups, in.Autoscaled = map[string]string{}, map[string]bool{}
 	for _, g := range groups {
+		in.Autoscaled[g.ID] = g.AutoscalerManaged
 		for _, inst := range g.Instances {
 			in.Groups[inst.ID] = g.ID
 		}

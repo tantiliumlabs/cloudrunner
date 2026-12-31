@@ -1,0 +1,59 @@
+{
+  "name": "cost-top-three",
+  "description": "Several savings exist. The agent ranks the three largest.",
+  "prompt": "What are the three biggest savings available?",
+  "fixtures": {
+    "get_optimization_report": {
+      "recommendations": [
+        {
+          "workload": "web/api",
+          "monthly_saving_usd": 120
+        },
+        {
+          "workload": "data/kafka",
+          "monthly_saving_usd": 910
+        },
+        {
+          "workload": "ml/trainer",
+          "monthly_saving_usd": 1340
+        },
+        {
+          "workload": "ops/grafana",
+          "monthly_saving_usd": 60
+        },
+        {
+          "workload": "data/clickhouse",
+          "monthly_saving_usd": 455
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_optimization_report"
+    ],
+    "answer_contains_all": [
+      "ml/trainer",
+      "data/kafka",
+      "data/clickhouse"
+    ],
+    "answer_excludes": [
+      "ops/grafana"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_optimization_report",
+          "input": {
+            "view": "detailed"
+          }
+        }
+      ]
+    },
+    {
+      "text": "1. ml/trainer: $1,340 a month. 2. data/kafka: $910. 3. data/clickhouse: $455."
+    }
+  ]
+}

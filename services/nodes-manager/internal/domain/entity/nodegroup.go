@@ -28,6 +28,10 @@ type NodeGroup struct {
 	// put back on the next apply.
 	TerraformManaged bool `json:"terraform_managed"`
 
+	// NoLimits: the cloud keeps no min or max for the group (an AKS or GKE
+	// pool without autoscaling). Max is then this service's own ceiling.
+	NoLimits bool `json:"no_limits,omitempty"`
+
 	// Protected: the group can't be resized from here at all (for example
 	// the dev database group, where desired 0 terminates the Postgres
 	// node). ProtectedReason says why, for the page.

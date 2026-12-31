@@ -622,7 +622,7 @@ func (authService *Service) DisableMFA(ctx context.Context, userID uuid.UUID, co
 
 // SendVerificationEmail emails a new verification code to an unverified user.
 // The code is never returned: only the owner of the address may see it.
-func (authService *Service) SendVerificationEmail(ctx context.Context, userID uuid.UUID) error {
+func (authService *Service) SendVerificationEmail(ctx context.Context, userID uuid.UUID, site ports.Site) error {
 	userEntity, err := authService.userRepo.GetByID(ctx, userID)
 	if err != nil {
 		if errors.Is(err, ports.ErrUserNotFound) {
@@ -645,15 +645,16 @@ func (authService *Service) SendVerificationEmail(ctx context.Context, userID uu
 	if authService.mailer == nil {
 		return ErrEmailNotSent
 	}
-	if err := authService.mailer.SendVerificationCode(ctx, userEntity.Email, userEntity.FirstName, userEntity.LastName, code); err != nil {
+	if err := authService.mailer.SendVerificationCode(ctx, site, userEntity.Email, userEntity.FirstName, userEntity.LastName, userID.String(), code); err != nil {
 		authService.log().Error("verification email not sent", zap.String("user_id", userID.String()), zap.Error(err))
 		return ErrEmailNotSent
 	}
 	return nil
 }
 
-// VerifyEmail validates the OTP code and marks the user as verified
-func (authService *Service) VerifyEmail(ctx context.Context, userID uuid.UUID, code string) error {
+// VerifyEmail validates the OTP code and marks the user as verified. The
+// welcome email is in the look of site.
+func (authService *Service) VerifyEmail(ctx context.Context, userID uuid.UUID, code string, site ports.Site) error {
 	userEntity, err := authService.userRepo.GetByID(ctx, userID)
 	if err != nil {
 		if errors.Is(err, ports.ErrUserNotFound) {
@@ -685,13 +686,20 @@ func (authService *Service) VerifyEmail(ctx context.Context, userID uuid.UUID, c
 		return fmt.Errorf("failed to update user: %w", err)
 	}
 
+	// The browser used to send this; it may no longer reach the email service.
+	if authService.mailer != nil {
+		if err := authService.mailer.SendWelcome(ctx, site, userEntity.Email, userEntity.FirstName, userEntity.LastName, userEntity.Username); err != nil {
+			authService.log().Warn("welcome email not sent", zap.String("user_id", userID.String()), zap.Error(err))
+		}
+	}
+
 	return nil
 }
 
 // ForgotPassword emails a password reset code if the address has an account.
 // It answers the same either way, so it doesn't reveal who has an account, and
 // it never returns the code.
-func (authService *Service) ForgotPassword(ctx context.Context, email string) error {
+func (authService *Service) ForgotPassword(ctx context.Context, email string, site ports.Site) error {
 	address := strings.ToLower(strings.TrimSpace(email))
 	if authService.overLimit(ctx, "reset-send:"+address, codeSendMax, codeSendWindow) {
 		return ErrTooManyAttempts
@@ -713,7 +721,7 @@ func (authService *Service) ForgotPassword(ctx context.Context, email string) er
 		authService.log().Error("password reset email not sent: no mailer configured")
 		return nil
 	}
-	if err := authService.mailer.SendPasswordResetCode(ctx, userEntity.Email, code); err != nil {
+	if err := authService.mailer.SendPasswordResetCode(ctx, site, userEntity.Email, code); err != nil {
 		// Logged, not returned: an error here would show the address has an account.
 		authService.log().Error("password reset email not sent", zap.String("user_id", userEntity.ID.String()), zap.Error(err))
 	}

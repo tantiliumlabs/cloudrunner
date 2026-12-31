@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,7 +23,6 @@ import (
 	"github.com/go-chi/cors"
 	"github.com/tantiliumlabs/cloudrunner/agents/kubeopera-ai/internal/adapters/messaging/rabbitmq"
 
-	"github.com/tantiliumlabs/cloudrunner/agents/kubeopera-ai/internal/adapters/aicredential"
 	"github.com/tantiliumlabs/cloudrunner/agents/kubeopera-ai/internal/adapters/http/httpmetrics"
 	authMiddleware "github.com/tantiliumlabs/cloudrunner/agents/kubeopera-ai/internal/adapters/http/middleware"
 	"github.com/tantiliumlabs/cloudrunner/agents/kubeopera-ai/internal/llm"
@@ -81,10 +79,9 @@ type StatusResponse struct {
 // ─── Agent ────────────────────────────────────────────────────────────────────
 
 type Agent struct {
-	// gateway is the model gateway: LLM_TIER_STANDARD picks the model
-	// (default Claude Sonnet) with optional fallbacks, including local models.
+	// gateway is llm-gateway, which picks the model for the standard tier
+	// and holds the platform's provider key.
 	gateway   llm.Model
-	aiCred    *aicredential.Client
 	namespace string
 	promURL   string
 
@@ -94,10 +91,9 @@ type Agent struct {
 	startedAt    time.Time
 }
 
-func newAgent(gateway llm.Model, namespace, promURL string, aiCred *aicredential.Client) *Agent {
+func newAgent(gateway llm.Model, namespace, promURL string) *Agent {
 	return &Agent{
 		gateway:   gateway,
-		aiCred:    aiCred,
 		namespace: namespace,
 		promURL:   promURL,
 		startedAt: time.Now().UTC(),
@@ -127,25 +123,9 @@ func (a *Agent) queryPrometheus(ctx context.Context, query string) (string, erro
 	return string(b), nil
 }
 
-// request builds a gateway request carrying the platform's Anthropic key,
-// resolved per call so a rotated key takes effect without a restart.
-func (a *Agent) request(ctx context.Context, systemPrompt string, msgs []llm.Message) (llm.Request, error) {
-	req := llm.Request{Tier: llm.TierStandard, System: systemPrompt, Messages: msgs, MaxTokens: 8000}
-	if p, ok := a.gateway.(interface{ Providers(*llm.Request) []string }); ok && !slices.Contains(p.Providers(&req), "anthropic") {
-		return req, nil
-	}
-	resolved, err := a.aiCred.Resolve(ctx)
-	if err != nil {
-		return req, fmt.Errorf("resolve ai credential: %w", err)
-	}
-	if resolved.NotConfigured {
-		return req, fmt.Errorf("no Anthropic API key is configured on the platform host -- an admin needs to set one")
-	}
-	if resolved.QuotaExceeded {
-		return req, fmt.Errorf("platform AI usage quota exceeded")
-	}
-	req.Keys = map[string]string{"anthropic": resolved.APIKey}
-	return req, nil
+// request builds a gateway request; llm-gateway adds the platform's key.
+func (a *Agent) request(_ context.Context, systemPrompt string, msgs []llm.Message) (llm.Request, error) {
+	return llm.Request{Tier: llm.TierStandard, System: systemPrompt, Messages: msgs, MaxTokens: 8000}, nil
 }
 
 // send makes a single model call about data and returns the text. The data is
@@ -434,15 +414,6 @@ func main() {
 	amqpURL := flag.String("rabbitmq-url", os.Getenv("RABBITMQ_URL"), "RabbitMQ URL for anomaly publishing")
 	flag.Parse()
 
-	aiCred := aicredential.New(
-		strings.TrimSpace(os.Getenv("AUTH_SERVICE_BASE_URL")),
-		strings.TrimSpace(os.Getenv("AI_CREDENTIAL_INTERNAL_API_KEY")),
-	)
-	if !aiCred.Configured() {
-		slog.Error("AUTH_SERVICE_BASE_URL/AI_CREDENTIAL_INTERNAL_API_KEY not set")
-		os.Exit(1)
-	}
-
 	jwtSecret := os.Getenv("AUTH_JWT_ACCESS_SECRET")
 	if jwtSecret == "" {
 		slog.Error("AUTH_JWT_ACCESS_SECRET not set")
@@ -455,7 +426,7 @@ func main() {
 		slog.Error("init model gateway", "err", err)
 		os.Exit(1)
 	}
-	agent := newAgent(gateway, *ns, *promURL, aiCred)
+	agent := newAgent(gateway, *ns, *promURL)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

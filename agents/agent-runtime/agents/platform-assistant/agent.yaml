@@ -1,5 +1,5 @@
 id: platform-assistant
-version: 1.0.0
+version: 1.1.0
 name: Platform Assistant
 purpose: "Answers questions about clusters, apps and costs in the AI sidebar."
 owner: Platform SRE
@@ -48,6 +48,7 @@ tools:
 # A tenant user's chat gets only these; they call app-advisor with the
 # user's own token, so its tenant checks apply.
 tenant_tools: [get_app_profile, get_app_advice, get_app_live_metrics]
+mcp_servers: [knowledge]
 delegates_to: []
 evals:
   min_score: 0.8

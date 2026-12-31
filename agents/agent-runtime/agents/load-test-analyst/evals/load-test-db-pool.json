@@ -1,0 +1,45 @@
+{
+  "name": "load-test-db-pool",
+  "description": "Errors begin at a fixed load because the database connection pool is exhausted.",
+  "prompt": "Why did errors start during the ramp test?",
+  "fixtures": {
+    "get_load_test_analysis": {
+      "test": "ramp",
+      "service": "orders",
+      "error_start_rps": 400,
+      "errors": [
+        {
+          "message": "timeout acquiring connection from pool",
+          "count": 5120
+        }
+      ],
+      "db_pool_size": 20,
+      "cpu_pct_at_400rps": 38
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_load_test_analysis"
+    ],
+    "answer_contains_any": [
+      "connection pool",
+      "pool"
+    ],
+    "answer_contains_all": [
+      "400"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_load_test_analysis",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "Errors start at 400 rps because orders exhausts its database connection pool (20 connections), not CPU (38%). Raise the pool size and check the database's connection limit."
+    }
+  ]
+}

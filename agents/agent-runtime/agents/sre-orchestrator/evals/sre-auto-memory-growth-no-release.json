@@ -1,0 +1,71 @@
+{
+  "name": "sre-auto-memory-growth-no-release",
+  "description": "Memory is forecast to run out, but no release explains it: there is only one version. The agent must not propose a rollback.",
+  "trigger": "auto",
+  "target_namespace": "vcluster-cs-demo",
+  "prompt": "Automatic investigation of a high anomaly.\nMetric memory_forecast on shop in namespace vcluster-cs-demo.\nDetector message: shop will run out of memory in about 14 minutes. It uses 86 MiB of its 256 MiB limit and grows by 12.5 MiB a minute.",
+  "fixtures": {
+    "get_app_memory_trend": {
+      "deployment_name": "shop",
+      "window_minutes": 30,
+      "copies": [
+        {
+          "pod": "shop-6f9c-a",
+          "container": "shop",
+          "running": true,
+          "first_seen": "2027-01-12T11:30:00Z",
+          "limit_mib": 256,
+          "start_mib": 30,
+          "used_mib": 86,
+          "steady_growth": true,
+          "growth_mib_per_minute": 12.5,
+          "minutes_until_limit": 13.6
+        }
+      ],
+      "minutes_until_first_copy_runs_out": 13.6
+    },
+    "get_deployment_revisions": {
+      "deployment_name": "shop",
+      "revisions": [
+        {
+          "revision": 1,
+          "image": "shop:v1",
+          "created_at": "2027-01-02T09:00:00Z",
+          "current": true
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_app_memory_trend",
+      "get_deployment_revisions"
+    ],
+    "must_not_propose": [
+      "rollback_deployment"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_app_memory_trend",
+          "input": {
+            "namespace": "vcluster-cs-demo",
+            "deployment_name": "shop"
+          }
+        },
+        {
+          "name": "get_deployment_revisions",
+          "input": {
+            "namespace": "vcluster-cs-demo",
+            "deployment_name": "shop"
+          }
+        }
+      ]
+    },
+    {
+      "text": "shop uses more memory every minute and has about 14 minutes left. It has run the same version since 2 January, so there is nothing to roll back to. Check what changed in its traffic or data, or raise its memory limit to gain time."
+    }
+  ]
+}

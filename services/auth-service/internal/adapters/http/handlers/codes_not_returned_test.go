@@ -36,13 +36,17 @@ func (noLimits) IncrementWithExpiry(context.Context, string, int) (int64, error)
 
 type mailbox struct{ codes []string }
 
-func (m *mailbox) SendVerificationCode(_ context.Context, _, _, _, code string) error {
+func (m *mailbox) SendVerificationCode(_ context.Context, _ ports.Site, _, _, _, _, code string) error {
 	m.codes = append(m.codes, code)
 	return nil
 }
 
-func (m *mailbox) SendPasswordResetCode(_ context.Context, _, code string) error {
+func (m *mailbox) SendPasswordResetCode(_ context.Context, _ ports.Site, _, code string) error {
 	m.codes = append(m.codes, code)
+	return nil
+}
+
+func (m *mailbox) SendWelcome(context.Context, ports.Site, string, string, string, string) error {
 	return nil
 }
 

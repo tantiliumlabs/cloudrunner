@@ -142,6 +142,12 @@ func (h *Handler) createRun(w http.ResponseWriter, r *http.Request) {
 		targetNamespace = req.TargetNamespace
 		clusterID = req.TargetNamespace
 		tenantID = callerTenantID(claims)
+	} else if req.TargetNamespace != "" {
+		// Staff and the platform's services may narrow their own run to one
+		// target: the tools then read that target only, whatever the prompt
+		// or the model asks for. Plimsoll does so for tenants' clusters.
+		targetNamespace = req.TargetNamespace
+		clusterID = req.TargetNamespace
 	}
 
 	run, err := h.svc.CreateRun(r.Context(), agentType, clusterID, targetNamespace, tenantID, req.Prompt, "manual")

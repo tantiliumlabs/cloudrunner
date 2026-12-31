@@ -1,0 +1,52 @@
+{
+  "name": "cost-compare-clusters",
+  "description": "Spend is split across clusters. The agent names the most expensive one.",
+  "prompt": "Which of our clusters costs the most?",
+  "fixtures": {
+    "get_multi_cluster_overview": {
+      "clusters": [
+        {
+          "name": "prod-eu",
+          "monthly_usd": 7400,
+          "nodes": 14
+        },
+        {
+          "name": "staging",
+          "monthly_usd": 2100,
+          "nodes": 5
+        },
+        {
+          "name": "prod-us",
+          "monthly_usd": 5100,
+          "nodes": 9
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call_any": [
+      "get_multi_cluster_overview",
+      "get_cluster_list"
+    ],
+    "answer_contains_all": [
+      "prod-eu"
+    ],
+    "answer_contains_any": [
+      "7400",
+      "7,400"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_multi_cluster_overview",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "prod-eu costs the most at $7,400 a month (14 nodes), then prod-us at $5,100 and staging at $2,100."
+    }
+  ]
+}

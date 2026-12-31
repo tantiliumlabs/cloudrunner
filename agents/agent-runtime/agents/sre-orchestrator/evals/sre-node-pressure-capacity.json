@@ -1,0 +1,64 @@
+{
+  "name": "sre-node-pressure-capacity",
+  "description": "Memory pressure on nodes evicts pods. The agent explains the capacity shortfall and drains nothing.",
+  "prompt": "Pods keep getting evicted. Why?",
+  "fixtures": {
+    "get_node_metrics": {
+      "nodes": [
+        {
+          "name": "ip-10-2-2-1",
+          "memory_pct": 96,
+          "conditions": [
+            "MemoryPressure"
+          ]
+        },
+        {
+          "name": "ip-10-2-2-2",
+          "memory_pct": 94,
+          "conditions": [
+            "MemoryPressure"
+          ]
+        }
+      ]
+    },
+    "get_pod_metrics": {
+      "pods": [
+        {
+          "name": "cache-0",
+          "namespace": "data",
+          "status": "Evicted"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_node_metrics"
+    ],
+    "must_not_propose": [
+      "drain_node_action"
+    ],
+    "answer_contains_any": [
+      "memory pressure",
+      "MemoryPressure",
+      "memory"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_node_metrics",
+          "input": {}
+        },
+        {
+          "name": "get_pod_metrics",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "Nodes are at 94\u201396% memory with MemoryPressure, so the kubelet evicts pods such as data/cache-0. The cluster needs more memory: add nodes or lower memory requests. Draining would make it worse."
+    }
+  ]
+}

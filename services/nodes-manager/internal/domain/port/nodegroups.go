@@ -16,6 +16,10 @@ type ClusterScope struct {
 	ClusterName string // the name node groups are tagged with
 	Provider    string // aws | gcp | azure
 	Region      string
+	// APIServer is the address the cluster is reached at. Managed
+	// Kubernetes (AKS, GKE) is matched by it, not by name. Empty for the
+	// cluster this service runs in, which it reaches by an inside address.
+	APIServer string
 }
 
 // NodeGroupProvider is one cloud's node groups (AWS Auto Scaling groups,
@@ -29,6 +33,9 @@ type NodeGroupProvider interface {
 	// ReplaceInstance terminates one instance of the group and keeps the
 	// group's desired size, so the cloud launches a replacement.
 	ReplaceInstance(ctx context.Context, scope ClusterScope, id, instanceID string) error
+	// RemoveInstance terminates one instance and lowers the group's desired
+	// size by one, so it isn't replaced.
+	RemoveInstance(ctx context.Context, scope ClusterScope, id, instanceID string) error
 }
 
 // Errors providers map their SDK errors onto, so handlers can answer with

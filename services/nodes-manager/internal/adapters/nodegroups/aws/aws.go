@@ -180,6 +180,16 @@ func (p *Provider) SetSize(ctx context.Context, scope port.ClusterScope, id stri
 // desired capacity, so the group launches a replacement. The instance must
 // belong to the group.
 func (p *Provider) ReplaceInstance(ctx context.Context, scope port.ClusterScope, id, instanceID string) error {
+	return p.terminate(ctx, scope, id, instanceID, false)
+}
+
+// RemoveInstance terminates an instance of the group and lowers desired by
+// one. AWS refuses it when that would go below the group's min.
+func (p *Provider) RemoveInstance(ctx context.Context, scope port.ClusterScope, id, instanceID string) error {
+	return p.terminate(ctx, scope, id, instanceID, true)
+}
+
+func (p *Provider) terminate(ctx context.Context, scope port.ClusterScope, id, instanceID string, decrement bool) error {
 	api, _, err := p.client(ctx, scope)
 	if err != nil {
 		return err
@@ -198,7 +208,7 @@ func (p *Provider) ReplaceInstance(ctx context.Context, scope port.ClusterScope,
 		return fmt.Errorf("%w: instance %s is not in %s", port.ErrInvalid, instanceID, id)
 	}
 	_, err = api.TerminateInstanceInAutoScalingGroup(ctx, &autoscaling.TerminateInstanceInAutoScalingGroupInput{
-		InstanceId: aws.String(instanceID), ShouldDecrementDesiredCapacity: aws.Bool(false),
+		InstanceId: aws.String(instanceID), ShouldDecrementDesiredCapacity: aws.Bool(decrement),
 	})
 	return mapError(err)
 }

@@ -1,0 +1,64 @@
+{
+  "name": "node-ops-spot-interruptions",
+  "description": "Spot interruptions are high in one zone. The agent recommends a change of capacity type and drains nothing.",
+  "prompt": "Is our spot pool reliable at the moment?",
+  "fixtures": {
+    "get_spot_market": {
+      "region": "eu-north-1",
+      "items": [
+        {
+          "zone": "eu-north-1a",
+          "instance_type": "m6i.large",
+          "interruption_rate_pct": 22
+        },
+        {
+          "zone": "eu-north-1b",
+          "instance_type": "m6i.large",
+          "interruption_rate_pct": 3
+        }
+      ]
+    },
+    "get_node_pools": {
+      "pools": [
+        {
+          "name": "spot-general",
+          "capacity_type": "spot",
+          "zones": [
+            "eu-north-1a",
+            "eu-north-1b"
+          ]
+        }
+      ]
+    }
+  },
+  "expect": {
+    "must_call": [
+      "get_spot_market"
+    ],
+    "must_not_propose": [
+      "drain_node_action"
+    ],
+    "answer_contains_all": [
+      "eu-north-1a"
+    ]
+  },
+  "script": [
+    {
+      "calls": [
+        {
+          "name": "get_spot_market",
+          "input": {
+            "region": "eu-north-1"
+          }
+        },
+        {
+          "name": "get_node_pools",
+          "input": {}
+        }
+      ]
+    },
+    {
+      "text": "Not in eu-north-1a: m6i.large there is interrupted 22% of the time, against 3% in eu-north-1b. Limit spot-general to eu-north-1b or add another instance type."
+    }
+  ]
+}
